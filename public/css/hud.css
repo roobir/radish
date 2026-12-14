@@ -1,7 +1,6 @@
 /* hud.css — the neon HUD layer, loaded last (same language as home.npf.network's neon.css).
    Flat near-black panels with a hairline border and glowing corner brackets instead of
-   gradients or big rounded boxes; a short green-to-radish rule under page titles; a faint grid
-   behind the header. Neon is light: it marks what is live, interactive, selected or in focus,
+   gradients or big rounded boxes; a faint grid behind the header. Neon is light: it marks what is live, interactive, selected or in focus,
    never body text. Green = primary neon, radish = second neon / brand. */
 
 /* ── Backdrop: a faint grid that fades out under the header ─────────────────── */
@@ -33,12 +32,7 @@ dialog.modal { border-radius: var(--radius); border-color: rgba(255, 46, 136, 0.
 .type-card:hover { border-color: rgba(255, 46, 136, 0.45); }
 .modal-head, .modal-foot { background: var(--surface); }
 
-/* ── Titles: a short neon rule under page titles and panel titles ───────────── */
-.page-head h1 { position: relative; padding-bottom: 10px; }
-.page-head h1::after {
-  content: ""; position: absolute; left: 0; bottom: 0; width: 44px; height: 2px;
-  background: linear-gradient(90deg, var(--green), var(--radish)); box-shadow: 0 0 10px rgba(39, 201, 63, 0.45);
-}
+/* ── Labels: panel and drawer headings in mono capitals ─────────────────────── */
 .panel h3, .drawer h3, .category { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
 
 /* ── Controls: squarer edges, light on hover and focus ──────────────────────── */
