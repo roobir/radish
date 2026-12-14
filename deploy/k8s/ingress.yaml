@@ -1,0 +1,15 @@
+# GUI ingress. Set your host and ingress class; terminate TLS here (cert-manager or a default cert).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: radish
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: radish.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: radish, port: {number: 80}}

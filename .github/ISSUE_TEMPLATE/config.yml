@@ -1,0 +1,2 @@
+# Force the forms above: no blank issues.
+blank_issues_enabled: false

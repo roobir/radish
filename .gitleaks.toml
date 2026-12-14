@@ -1,0 +1,8 @@
+# gitleaks configuration: the default rules, plus the findings allowed on purpose, each with
+# its reason. gitleaks scans the whole git history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Dummy RADIUS secrets and TACACS+ key used only by the tests against in-process servers on 127.0.0.1 or a throwaway test database; they protect nothing and are never deployed"
+regexes = ['''radius-secret-123''', '''tacacs-key-123456''', '''Proxmox-Secret-001''']

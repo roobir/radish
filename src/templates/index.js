@@ -1,0 +1,54 @@
+// The device-type library: per platform, ready-made RADIUS authorization profiles, TACACS+ shell
+// profiles, command sets, a step-by-step guide and the device-side configuration. Admins can
+// replace a platform's configuration text in the GUI; it is stored with {{placeholders}} and
+// filled per device (server address, ports, the device's own secret when revealed).
+import f5 from './f5.js';
+import paloalto from './paloalto.js';
+import panorama from './panorama.js';
+import checkpoint from './checkpoint.js';
+import checkpointSms from './checkpoint-sms.js';
+import ciscoIos from './cisco-ios.js';
+import { ciscoNxos, ciscoAsa } from './cisco-other.js';
+import fortinet from './fortinet.js';
+import opnsense from './opnsense.js';
+import proxmox from './proxmox.js';
+import { linuxDebian, linuxRhel } from './linux.js';
+import { juniper, arista, generic } from './others.js';
+import networkAccess from './network-access.js';
+
+export const VENDORS = [f5, paloalto, panorama, checkpoint, checkpointSms, fortinet, opnsense, ciscoIos, ciscoNxos, ciscoAsa, juniper, arista, proxmox, linuxRhel, linuxDebian, generic];
+export const LIBRARY = [...VENDORS, networkAccess];
+export const NETWORK_ACCESS = networkAccess;
+
+export const vendorKeys = () => VENDORS.map((vendor) => vendor.key);
+export const findTemplate = (key) => LIBRARY.find((entry) => entry.key === key) ?? null;
+
+export const PLACEHOLDERS = { server: '{{server}}', authPort: '{{authPort}}', acctPort: '{{acctPort}}', tacacsPort: '{{tacacsPort}}', secret: '{{secret}}', tacacsKey: '{{tacacsKey}}' };
+
+// The built-in configuration with placeholders instead of values: what the GUI editor starts from.
+export function snippetTemplate(vendorKey) {
+  const vendor = findTemplate(vendorKey) ?? findTemplate('generic');
+  const built = vendor.snippet(PLACEHOLDERS);
+  return { radius: built.radius ?? '', tacacs: built.tacacs ?? '' };
+}
+
+const fill = (text, settings) => String(text ?? '').replace(/\{\{(server|authPort|acctPort|tacacsPort|secret|tacacsKey)\}\}/g, (_, key) => String(settings[key] ?? ''));
+
+// overrides: { [vendorKey]: { radius?, tacacs? } } saved by admins; empty text = built-in.
+export function snippetFor(vendorKey, settings, overrides = {}) {
+  const vendor = findTemplate(vendorKey) ?? findTemplate('generic');
+  const built = vendor.snippet(settings);
+  const custom = overrides[vendor.key] ?? {};
+  return {
+    vendor: vendor.key, label: vendor.label, notes: vendor.notes, customized: Boolean(custom.radius || custom.tacacs),
+    radius: custom.radius ? fill(custom.radius, settings) : built.radius ?? '',
+    tacacs: custom.tacacs ? fill(custom.tacacs, settings) : built.tacacs ?? '',
+  };
+}
+
+// Summary for the GUI (no functions).
+export function describeLibrary() {
+  return LIBRARY.map(({ key, label, category, protocols, notes, radiusProfiles, shellProfiles, commandSets, guide }) => ({
+    key, label, category: category ?? 'Other', protocols: protocols ?? [], notes, radiusProfiles, shellProfiles, commandSets, guide: guide ?? null,
+  }));
+}

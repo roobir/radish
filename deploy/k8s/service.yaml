@@ -1,0 +1,30 @@
+# radish      ClusterIP for the GUI behind your ingress.
+# radish-aaa  LoadBalancer with a fixed address for the network devices: RADIUS 1812/1813 udp and
+#             TACACS+ 49 tcp (container 4949, so nothing needs root or NET_BIND_SERVICE).
+#             externalTrafficPolicy Local keeps the device's real source IP, which Radish uses to
+#             find the device and its shared secret: your load balancer (MetalLB, kube-vip with
+#             svc_election, a cloud LB) must deliver traffic to the node running the pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: radish
+spec:
+  selector: {app: radish}
+  ports:
+    - {name: http, port: 80, targetPort: http, protocol: TCP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: radish-aaa
+  annotations:
+    kube-vip.io/loadbalancerIPs: "192.0.2.10"
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.0.2.10
+  externalTrafficPolicy: Local
+  selector: {app: radish}
+  ports:
+    - {name: radius-auth, port: 1812, targetPort: radius-auth, protocol: UDP}
+    - {name: radius-acct, port: 1813, targetPort: radius-acct, protocol: UDP}
+    - {name: tacacs, port: 49, targetPort: tacacs, protocol: TCP}

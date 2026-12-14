@@ -1,0 +1,63 @@
+// Tooling API: the GUI schema, the policy simulator, LDAP tests and EAP certificates.
+// Device types and their configuration live in routes-templates.js.
+import { HttpError } from './http.js';
+import { ATTRIBUTES, OPERATORS } from '../policy/conditions.js';
+import { describeLibrary } from '../templates/index.js';
+import { testSource } from '../ldap/directory.js';
+import { normalizeMac } from '../policy/identity.js';
+import { authorizeCommand } from '../policy/commands.js';
+
+export function registerTools(app, deps) {
+  const { requireRole, db, box, definitions, dictionary, engine, devices, certificates, supervisor, audit } = deps;
+
+  app.get('/api/schema', requireRole('readonly'), () => ({
+    resources: definitions,
+    conditionAttributes: ATTRIBUTES, operators: OPERATORS,
+    identitySources: ['internal', ...db.all('SELECT name FROM ldap_sources ORDER BY name').map((row) => `ldap:${row.name}`)],
+    radiusAttributes: dictionary.suggestions(),
+    vendorLabels: Object.fromEntries(describeLibrary().map((t) => [t.key, t.label])),
+  }));
+
+  // Dry run through the policy engine: nothing is logged, no device needs to be online.
+  app.post('/api/simulate', requireRole('operator'), async ({ body }) => {
+    const device = body.deviceId ? devices.findById(Number(body.deviceId)) : null;
+    const protocol = body.protocol === 'tacacs' ? 'tacacs' : 'radius';
+    const method = body.method || (protocol === 'tacacs' ? 'ascii' : 'pap');
+    const service = body.service || (method === 'mab' || method.startsWith('eap') ? 'network-access' : 'device-admin');
+    const context = {
+      request: { protocol, service, method },
+      device: device ? { name: device.name, vendor: device.vendor, location: device.location, ip: device.address.split('/')[0] } : { name: 'simulator', vendor: body.vendor ?? '', location: '', ip: '' },
+      identity: { username: String(body.username ?? '') }, endpoint: { mac: normalizeMac(body.mac), group: '' },
+      radius: body.attributes ?? {}, tacacs: { service: body.tacacsService ?? '', cmd: body.command ?? '' },
+    };
+    const [word = '', ...words] = String(body.command ?? '').trim().split(/\s+/);
+    context.tacacs.cmd = word;
+    const mode = method === 'mab' ? 'mab' : body.password ? 'password' : 'lookup';
+    const decision = await engine.decide(context, { mode, password: body.password ?? null });
+    if (protocol === 'tacacs' && word && decision.outcome === 'accept') {
+      const verdict = authorizeCommand(decision.commandSet, word, words.join(' '));
+      decision.steps.push(`Command '${[word, ...words].join(' ')}': ${verdict.permit ? 'PERMIT' : 'DENY'} (${verdict.rule})`);
+      if (!verdict.permit) Object.assign(decision, { outcome: 'reject', reason: `Command denied: ${verdict.rule}` });
+    }
+    return { ...decision, mode };
+  });
+
+  app.post('/api/ldap/:id/test', requireRole('admin'), async ({ params, body }) => {
+    const row = db.get('SELECT * FROM ldap_sources WHERE id = ?', Number(params.id));
+    if (!row) throw new HttpError(404, `LDAP source ${params.id} not found`);
+    return testSource({ ...row, bind_password: box.decrypt(row.bind_password_enc) }, String(body.username ?? ''));
+  });
+
+  app.get('/api/certificates', requireRole('readonly'), () => certificates.describe());
+  app.get('/api/certificates/ca.pem', requireRole('readonly'), ({ response }) => {
+    response.writeHead(200, { 'content-type': 'application/x-pem-file', 'content-disposition': 'attachment; filename="radish-eap-ca.pem"' });
+    response.end(certificates.caPem());
+  });
+  app.post('/api/certificates/server', requireRole('superadmin'), async ({ body, admin }) => {
+    if (body.certPem) certificates.upload({ certPem: body.certPem, keyPem: body.keyPem, caPem: body.caPem });
+    else certificates.issueServer(String(body.commonName || 'radish').slice(0, 64));
+    audit.record(admin.username, body.certPem ? 'upload certificate' : 'issue certificate', 'certificate', 'EAP server');
+    await supervisor.restart();
+    return certificates.describe();
+  });
+}

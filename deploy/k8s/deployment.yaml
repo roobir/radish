@@ -1,0 +1,72 @@
+# Radish: AAA policy server (https://github.com/roobir/radish). One container: the Node process
+# runs the GUI/API (8080), TACACS+ (4949) and supervises FreeRADIUS (1812/1813 udp) as its child.
+# Single replica with Recreate: the SQLite file on the PVC must never have two writers.
+# Image: Node 24 LTS + FreeRADIUS 3.2 on FROM scratch (no shell), multi-arch.
+#
+# Create the Secret first (never commit it):
+#   kubectl create namespace radish
+#   kubectl create secret generic radish-secrets -n radish \
+#     --from-literal=RADISH_SECRET_KEY="$(openssl rand -hex 32)" \
+#     --from-literal=RADISH_SETUP_TOKEN="$(openssl rand -hex 12)" \
+#     --from-literal=RADISH_METRICS_TOKEN="$(openssl rand -hex 24)"
+#   Keep RADISH_SECRET_KEY safe: it decrypts every stored shared secret and bind password.
+# Read the one-time setup token for the first sign-in:
+#   kubectl get secret radish-secrets -n radish -o jsonpath='{.data.RADISH_SETUP_TOKEN}' | base64 -d
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radish
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: radish}
+  template:
+    metadata:
+      labels: {app: radish}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: radish
+          image: ghcr.io/roobir/radish:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {containerPort: 8080, name: http, protocol: TCP}
+            - {containerPort: 1812, name: radius-auth, protocol: UDP}
+            - {containerPort: 1813, name: radius-acct, protocol: UDP}
+            - {containerPort: 4949, name: tacacs, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: RADISH_PUBLIC_URL, value: "https://radish.example.com"}
+            - {name: RADISH_SEED, value: "lab"}
+            - {name: RADISH_LOG_RETENTION_DAYS, value: "30"}
+          envFrom:
+            - secretRef: {name: radish-secrets}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: radish-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}

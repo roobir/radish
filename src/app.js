@@ -1,0 +1,99 @@
+// Builds the whole Radish service from a config object: database, policy engine, TACACS+
+// server, FreeRADIUS bridge + supervisor and the web GUI/API. server.js only starts it;
+// tests call createRadish() with a temporary data dir and random ports.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDatabase } from './db/database.js';
+import { loadMasterKey, createSecretBox, randomToken } from './lib/secrets.js';
+import { createAudit } from './audit.js';
+import { createDevices } from './devices.js';
+import { createIdentity } from './policy/identity.js';
+import { createEngine } from './policy/engine.js';
+import { createLogStore } from './logs/store.js';
+import { createSyslogForwarder } from './logs/syslog.js';
+import { createTacacsHandlers } from './tacacs/handlers.js';
+import { createTacacsServer } from './tacacs/server.js';
+import { createSessions } from './radius/sessions.js';
+import { createRadiusRestApi } from './radius/rest-api.js';
+import { createSupervisor } from './radius/supervisor.js';
+import { createCertificateStore } from './radius/certificates.js';
+import { loadDictionary } from './radius/dictionary.js';
+import { seed } from './seed.js';
+import { createApp } from './web/http.js';
+import { createAuth } from './web/auth.js';
+import { resourceDefinitions } from './web/resources.js';
+import { registerCrud } from './web/crud.js';
+import { registerOps } from './web/routes-ops.js';
+import { registerTools } from './web/routes-tools.js';
+import { registerAdmin, DEFAULT_SETTINGS } from './web/routes-admin.js';
+import { registerBackup } from './web/routes-backup.js';
+import { registerCsv } from './web/routes-csv.js';
+import { registerTemplates } from './web/routes-templates.js';
+import { registerMetrics } from './web/metrics.js';
+
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+export function createRadish(config, log = console) {
+  const db = openDatabase(path.join(config.dataDir, 'radish.db'));
+  const box = createSecretBox(loadMasterKey(config, log));
+  seed(db, config.seed);
+  const settings = () => ({ ...DEFAULT_SETTINGS, ...db.getSetting('settings', {}) });
+  const audit = createAudit(db);
+  const syslog = createSyslogForwarder(log);
+  syslog.configure(settings().syslog);
+  const logs = createLogStore({ db, forwarders: [syslog.forward] });
+  const devices = createDevices({ db, box });
+  const identity = createIdentity({ db, box, lockout: () => settings().lockout });
+  const engine = createEngine({ db, identity });
+  const sessions = createSessions({ db, devices, logs });
+  const certificates = createCertificateStore({ dataDir: config.dataDir });
+  const dictionary = loadDictionary(config.freeradius.dictDir);
+  if (!dictionary.loaded) log.warn(`radish: no FreeRADIUS dictionaries at ${config.freeradius.dictDir}; attribute names are not checked`);
+
+  const restToken = randomToken(24);
+  const restApi = createRadiusRestApi({ token: restToken, devices, engine, identity, logs, sessions, log });
+  const supervisor = createSupervisor({ config, restBase: `http://127.0.0.1:${config.internalPort}/radius/${restToken}`, certs: () => certificates.ensure(), log });
+  const tacacs = createTacacsServer({ devices, handlers: createTacacsHandlers({ engine, identity, logs }), logs, log });
+  let tacacsAddress = null;
+
+  const app = createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log });
+  const auth = createAuth({ db, box, config, audit, log });
+  const definitions = resourceDefinitions();
+  const startedAt = new Date().toISOString();
+  app.get('/api/session', (context) => auth.status(context));
+  app.post('/api/setup', (context) => auth.setup(context));
+  app.post('/api/login', (context) => auth.login(context));
+  app.post('/api/logout', auth.requireRole('readonly'), (context) => auth.logout(context));
+  const shared = { db, box, requireRole: auth.requireRole, audit, logs, sessions, supervisor, engine, devices, certificates, dictionary, definitions };
+  registerCrud(app, shared);
+  registerOps(app, { ...shared, startedAt, tacacsStatus: () => ({ listening: Boolean(tacacsAddress), port: config.tacacsPort }) });
+  registerTools(app, shared);
+  registerTemplates(app, { ...shared, settings: () => ({ ...settings(), radiusAuthPort: 1812, radiusAcctPort: 1813, tacacsPort: 49 }) });
+  registerAdmin(app, { ...shared, onSettingsChanged: (next) => syslog.configure(next.syslog) });
+  registerBackup(app, shared);
+  registerCsv(app, shared);
+  registerMetrics(app, { token: config.metricsToken, logs, supervisor, syslog, db });
+
+  const timers = [];
+  async function start() {
+    certificates.ensure();
+    await restApi.listen(config.internalPort);
+    tacacsAddress = await tacacs.listen(config.tacacsPort, config.tacacsHost);
+    const httpAddress = await app.listen(config.httpPort, config.httpHost);
+    supervisor.start();
+    const housekeeping = () => { logs.prune(settings().logRetentionDays); audit.prune(365); sessions.prune(24); };
+    housekeeping();
+    timers.push(setInterval(housekeeping, 3_600_000).unref());
+    log.log(`radish: GUI on :${httpAddress.port}, TACACS+ on :${tacacsAddress.port}, RADIUS ${config.radiusEnabled ? `on :${config.radiusAuthPort}/${config.radiusAcctPort}` : 'off'}`);
+    return { http: httpAddress, tacacs: tacacsAddress };
+  }
+
+  async function stop() {
+    timers.forEach(clearInterval);
+    await supervisor.stop();
+    await Promise.allSettled([app.close(), tacacs.close(), restApi.close()]);
+    db.close();
+  }
+
+  return { start, stop, db, box, logs, engine, identity, devices, sessions, supervisor, certificates };
+}

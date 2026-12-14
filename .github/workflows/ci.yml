@@ -1,0 +1,148 @@
+# ci: the one Radish workflow.
+#   pull request    pr-standards, tests, scans (Trivy, gitleaks over the whole history, Semgrep,
+#                   hadolint) and the container: image build with the FreeRADIUS / TACACS+ / LDAP
+#                   integration tests, then Trivy on the image. All feed "gate", the one check
+#                   to require in branch protection.
+#   push to main    the same checks (main stays green).
+#   tag v*          the checks, then the multi-arch image pushed to ghcr.io/<owner>/radish with
+#                   the version tag and latest.
+# A newer push cancels the run it replaces. No secrets needed: GITHUB_TOKEN pushes the image.
+name: ci
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: docker.io/aquasec/trivy:0.76.2
+  GITLEAKS_IMAGE: docker.io/zricethezav/gitleaks:v8.30.1
+  SEMGREP_IMAGE: docker.io/semgrep/semgrep:1.187.0
+  HADOLINT_IMAGE: docker.io/hadolint/hadolint:v2.15.1
+
+jobs:
+  pr-standards:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      # The checker and the profile come from the target branch, so a PR cannot weaken them.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Check branch, title and description
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD: ${{ github.event.pull_request.head.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+        run: node .github/scripts/pr-standards.mjs
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  scans:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Trivy (vulnerabilities, secrets, misconfiguration)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners vuln,misconfig --severity HIGH,CRITICAL --skip-dirs node_modules .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners secret --secret-config trivy-secret.yaml .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners secret --secret-config trivy-secret.yaml test
+      - name: gitleaks (every commit)
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" git --no-banner --redact --config .gitleaks.toml .
+      - name: Semgrep CE
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan --metrics=off --error \
+            --config p/javascript --config p/nodejs --config p/command-injection --config p/security-audit --config p/secrets \
+            --config p/github-actions --exclude node_modules .
+      - name: hadolint
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Dockerfile
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the test stage (FreeRADIUS, TACACS+ and LDAP integration tests)
+        run: docker build --target test -t radish-test .
+      - name: Build the image and scan it with Trivy (HIGH/CRITICAL)
+        run: |
+          docker build --target app -t radish:ci .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --quiet --exit-code 1 --scanners vuln,secret --severity HIGH,CRITICAL radish:ci
+
+  gate:
+    runs-on: ubuntu-latest
+    needs: [pr-standards, tests, scans, container]
+    if: always()
+    steps:
+      - name: Every check passed (skipped counts as passed)
+        env:
+          RESULTS: >-
+            pr-standards=${{ needs.pr-standards.result }} tests=${{ needs.tests.result }}
+            scans=${{ needs.scans.result }} container=${{ needs.container.result }}
+        run: |
+          echo "$RESULTS"
+          for pair in $RESULTS; do
+            case "${pair#*=}" in success|skipped) ;; *) echo "::error::${pair%%=*} did not pass (${pair#*=})"; exit 1 ;; esac
+          done
+
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: [gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name and version
+        id: meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "image=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/radish" >> "$GITHUB_OUTPUT"
+          echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: app
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}

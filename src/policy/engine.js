@@ -1,0 +1,107 @@
+// The policy engine. Same model for RADIUS and TACACS+:
+//   1. pick the first enabled policy set whose conditions match the request,
+//   2. authenticate (password, MAB endpoint lookup, or lookup-only after EAP/TACACS login)
+//      against the set's ordered identity sources,
+//   3. walk the set's authorization rules top-down; the first match gives the result:
+//      a RADIUS authorization profile, or a TACACS+ shell profile + optional command set.
+// Every step is recorded so the live log can show exactly why a request passed or failed.
+import { evaluate, describe } from './conditions.js';
+
+export const REASONS = {
+  NO_POLICY_SET: 'No policy set matched the request',
+  USER_NOT_FOUND: 'User not found in any identity source of the policy set',
+  BAD_PASSWORD: 'Authentication failed: wrong password',
+  ACCOUNT_DISABLED: 'Account is disabled',
+  ACCOUNT_EXPIRED: 'Account has expired',
+  ACCOUNT_LOCKED: 'Account is locked after repeated wrong passwords',
+  IDENTITY_ERROR: 'Identity source unreachable or misconfigured',
+  UNKNOWN_ENDPOINT: 'Endpoint MAC address is not registered',
+  ENDPOINT_DISABLED: 'Endpoint is disabled',
+  NO_RULE: 'No authorization rule matched',
+  NO_RESULT: 'The matched rule has no result for this protocol',
+  DENY_PROFILE: 'The matched rule selected a deny profile',
+};
+
+const STATUS_REASON = { 'not_found': 'USER_NOT_FOUND', 'bad_password': 'BAD_PASSWORD', 'disabled': 'ACCOUNT_DISABLED', 'expired': 'ACCOUNT_EXPIRED', 'locked': 'ACCOUNT_LOCKED', 'error': 'IDENTITY_ERROR' };
+const parse = (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } };
+
+export function createEngine({ db, identity }) {
+  const QUERIES = {
+    radius_profiles: 'SELECT * FROM radius_profiles WHERE id = ?',
+    shell_profiles: 'SELECT * FROM shell_profiles WHERE id = ?',
+    command_sets: 'SELECT * FROM command_sets WHERE id = ?',
+  };
+  const profile = (table, id) => {
+    const row = id ? db.get(QUERIES[table], id) : null;
+    return row ? { ...row, attributes: parse(row.attributes ?? '[]', []), rules: parse(row.rules ?? '[]', []) } : null;
+  };
+
+  function reject(decision, code, extra = '') {
+    decision.outcome = 'reject';
+    decision.reasonCode = code;
+    decision.reason = REASONS[code] + (extra ? ` (${extra})` : '');
+    decision.steps.push(`Result: REJECT - ${decision.reason}`);
+    return decision;
+  }
+
+  // mode: 'password' | 'lookup' | 'mab'. password is only used in 'password' mode.
+  async function decide(context, { mode = 'password', password = null } = {}) {
+    const steps = [];
+    const decision = { outcome: 'reject', steps, policySet: '', rule: '', identitySource: '', groups: [] };
+    const now = new Date();
+    context.time = { hour: now.getHours(), weekday: now.toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase() };
+    context.identity = { username: context.identity?.username ?? '', groups: [], source: '' };
+    steps.push(`Received ${context.request.protocol.toUpperCase()} ${context.request.method} request (${context.request.service}) from ${context.device?.name ?? 'unknown device'}`);
+
+    const sets = db.all('SELECT * FROM policy_sets WHERE enabled = 1 ORDER BY position, id');
+    const set = sets.find((candidate) => evaluate(parse(candidate.conditions, {}), context));
+    if (!set) return reject(decision, 'NO_POLICY_SET');
+    decision.policySet = set.name;
+    steps.push(`Policy set '${set.name}' matched (${describe(parse(set.conditions, {}))})`);
+
+    if (mode === 'mab') {
+      const found = identity.endpoint(context.endpoint?.mac);
+      if (found.found && !found.enabled) return reject(decision, 'ENDPOINT_DISABLED');
+      if (!found.found && set.unknown_endpoint !== 'continue') return reject(decision, 'UNKNOWN_ENDPOINT', context.endpoint?.mac);
+      context.endpoint.group = found.group;
+      decision.identitySource = 'endpoints';
+      steps.push(found.found ? `Endpoint ${context.endpoint.mac} found in group '${found.group || 'none'}'` : `Unknown endpoint ${context.endpoint.mac}: policy set says continue`);
+    } else {
+      const sources = parse(set.identity_sources, ['internal']);
+      const result = await identity.authenticate(sources, context.identity.username, password, { verify: mode === 'password', steps });
+      if (result.status !== 'ok' && !(mode === 'lookup' && result.status === 'not_found')) {
+        decision.identitySource = result.source ?? '';
+        return reject(decision, STATUS_REASON[result.status] ?? 'USER_NOT_FOUND');
+      }
+      Object.assign(context.identity, { groups: result.groups ?? [], source: result.source ?? '' });
+      Object.assign(decision, { identitySource: result.source ?? '', groups: result.groups ?? [] });
+    }
+
+    const rules = db.all('SELECT * FROM policy_rules WHERE policy_set_id = ? AND enabled = 1 ORDER BY position, id', set.id);
+    const rule = rules.find((candidate) => evaluate(parse(candidate.conditions, {}), context));
+    if (!rule) return reject(decision, 'NO_RULE');
+    db.run('UPDATE policy_rules SET hits = hits + 1 WHERE id = ?', rule.id);
+    decision.rule = rule.name;
+    steps.push(`Authorization rule '${rule.name}' matched (${describe(parse(rule.conditions, {}))})`);
+
+    if (context.request.protocol === 'tacacs') {
+      decision.shellProfile = profile('shell_profiles', rule.shell_profile_id);
+      decision.commandSet = profile('command_sets', rule.command_set_id);
+      if (!decision.shellProfile) return reject(decision, 'NO_RESULT', 'no shell profile');
+      decision.profile = decision.shellProfile.name;
+      if (decision.shellProfile.decision === 'reject') return reject(decision, 'DENY_PROFILE', decision.profile);
+      steps.push(`Shell profile '${decision.profile}'${decision.commandSet ? `, command set '${decision.commandSet.name}'` : ''}`);
+    } else {
+      decision.radiusProfile = profile('radius_profiles', rule.radius_profile_id);
+      if (!decision.radiusProfile) return reject(decision, 'NO_RESULT', 'no RADIUS profile');
+      decision.profile = decision.radiusProfile.name;
+      if (decision.radiusProfile.decision === 'reject') return reject(decision, 'DENY_PROFILE', decision.profile);
+      steps.push(`Authorization profile '${decision.profile}' (${decision.radiusProfile.attributes.length} attributes)`);
+    }
+    decision.outcome = 'accept';
+    steps.push('Result: ACCEPT');
+    return decision;
+  }
+
+  return { decide };
+}

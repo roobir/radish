@@ -1,0 +1,102 @@
+/* Radish base: tokens, the console frame (header, section tabs, content) and browser surfaces.
+   Night palette, terminal green for primary actions and live state,
+   radish pink for brand, the active section and highlights. components.css styles widgets. */
+:root {
+  --bg: #06090d;
+  --surface: #0d1117;
+  --surface-2: #151b23;
+  --surface-3: #1c232d;
+  --line: #21262d;
+  --line-strong: #30363d;
+  --text: #e6edf3;
+  --text-2: #b4bdc8;
+  --muted: #8b949e;
+  --green: #27c93f;
+  --green-bright: #3ee05a;
+  --green-ink: #03140a;
+  --green-soft: rgba(39, 201, 63, 0.12);
+  --radish: #ff2e88;
+  --radish-soft: rgba(255, 46, 136, 0.14);
+  --link: #58a6ff;
+  --ok: #27c93f;
+  --fail: #f85149;
+  --warn: #ffb454;
+  --info: #58a6ff;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  color: var(--text); font: 14px/1.5 var(--sans); caret-color: var(--green);
+  background:
+    radial-gradient(900px 420px at 100% -8%, rgba(255, 46, 136, 0.07), transparent 65%),
+    radial-gradient(800px 420px at -10% 110%, rgba(39, 201, 63, 0.05), transparent 65%),
+    var(--bg);
+  background-attachment: fixed;
+}
+::selection { background: rgba(255, 46, 136, 0.35); color: #fff; }
+* { scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+a { color: var(--link); text-decoration: none; text-underline-offset: 3px; }
+a:hover { text-decoration: underline; }
+code, pre, .mono { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+h1, h2, h3 { margin: 0; font-weight: 600; }
+h1 { font-size: 21px; letter-spacing: -0.01em; }
+h2 { font-size: 15px; }
+h3 { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.boot { display: grid; place-items: center; height: 100vh; color: var(--muted); }
+.boot-icon { width: 64px; filter: drop-shadow(0 0 14px rgba(255, 46, 136, 0.5)); }
+
+/* Header: brand, main sections, status and the signed-in admin. */
+.topbar {
+  position: sticky; top: 0; z-index: 10; height: 54px; display: flex; align-items: center; gap: 18px;
+  padding: 0 20px; background: rgba(9, 12, 17, 0.92); backdrop-filter: blur(8px);
+}
+.topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, var(--radish), rgba(255, 46, 136, 0.2) 35%, rgba(39, 201, 63, 0.25) 70%, var(--green)); opacity: 0.7; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+.brand:hover { text-decoration: none; }
+.brand img { width: 30px; height: 30px; filter: drop-shadow(0 0 8px rgba(255, 46, 136, 0.55)); }
+.brand strong { font-size: 16px; font-weight: 700; letter-spacing: 0.04em; text-shadow: 0 0 14px rgba(255, 46, 136, 0.45); }
+.brand small { display: block; color: var(--muted); font-size: 11px; letter-spacing: 0.02em; }
+.sections { display: flex; gap: 2px; height: 100%; align-items: stretch; margin-left: 8px; }
+.sections a { display: flex; align-items: center; padding: 0 12px; color: var(--text-2); font-weight: 550; border-bottom: 2px solid transparent; }
+.sections a:hover { color: var(--text); text-decoration: none; background: rgba(255, 255, 255, 0.03); }
+.sections a.active { color: #fff; border-bottom-color: var(--radish); text-shadow: 0 0 12px rgba(255, 46, 136, 0.5); }
+.topbar .spacer { flex: 1; }
+.health { display: flex; gap: 14px; color: var(--muted); font-size: 12.5px; }
+.health span { display: inline-flex; align-items: center; gap: 6px; }
+.user-menu { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-left: 1px solid var(--line); }
+.user-menu a { color: var(--text-2); font-size: 13px; }
+
+/* Sub-tabs for the pages of the current section. */
+.subnav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgba(13, 17, 23, 0.7); overflow-x: auto; }
+.subnav a { padding: 10px 12px; color: var(--muted); font-size: 13px; font-weight: 550; border-bottom: 2px solid transparent; white-space: nowrap; }
+.subnav a:hover { color: var(--text); text-decoration: none; }
+.subnav a.active { color: var(--green-bright); border-bottom-color: var(--green); }
+
+main { padding: 22px 24px 56px; max-width: 1560px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stack > * + * { margin-top: 14px; }
+.grid { display: grid; gap: 14px; }
+.grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.cols-3 { grid-template-columns: 2fr 1fr; }
+.grid.cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.muted { color: var(--muted); }
+.spacer { flex: 1; }
+
+@media (max-width: 1100px) { .health { display: none; } .brand small { display: none; } }
+@media (max-width: 860px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 10px 14px; gap: 8px; }
+  .sections { order: 3; width: 100%; overflow-x: auto; margin: 0; }
+  .sections a { padding: 8px 10px; }
+  .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
+  main { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

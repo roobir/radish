@@ -1,0 +1,4 @@
+{
+  "profile": "home",
+  "required_checks": ["gate"]
+}
