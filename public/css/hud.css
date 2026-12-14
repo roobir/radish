@@ -1,0 +1,66 @@
+/* hud.css — the neon HUD layer, loaded last (same language as home.npf.network's neon.css).
+   Flat near-black panels with a hairline border and glowing corner brackets instead of
+   gradients or big rounded boxes; a short green-to-radish rule under page titles; a faint grid
+   behind the header. Neon is light: it marks what is live, interactive, selected or in focus,
+   never body text. Green = primary neon, radish = second neon / brand. */
+
+/* ── Backdrop: a faint grid that fades out under the header ─────────────────── */
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto 0; height: 520px; z-index: -1; pointer-events: none;
+  background-image: linear-gradient(rgba(39, 201, 63, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(39, 201, 63, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+}
+
+/* ── Panels: flat surface, hairline border, corner brackets ─────────────────── */
+.panel, .type-card { --frame: var(--green); position: relative; background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius); box-shadow: none; }
+dialog.modal, .drawer { background: var(--surface); }
+.panel::before, .panel::after, .type-card::before, .type-card::after, .modal-head::before, .modal-foot::after {
+  content: ""; position: absolute; width: 12px; height: 12px; pointer-events: none; z-index: 2;
+  border: 0 solid var(--frame); opacity: 0.75; transition: opacity 160ms ease-out, filter 160ms ease-out;
+}
+.panel::before, .type-card::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; }
+.panel::after, .type-card::after { bottom: -1px; right: -1px; border-bottom-width: 2px; border-right-width: 2px; }
+.panel:hover::before, .panel:hover::after, .type-card:hover::before, .type-card:hover::after { opacity: 1; filter: drop-shadow(0 0 4px var(--frame)); }
+.panel.flush { overflow: visible; }
+.panel.flush > .table-wrap, .panel.flush > table { border-radius: var(--radius); }
+dialog.modal { border-radius: var(--radius); border-color: rgba(255, 46, 136, 0.28); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65); }
+/* Dialogs scroll and clip, so their brackets ride on the sticky header and footer corners. */
+.modal-head::before { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; --frame: var(--radish); border-color: var(--radish); }
+.modal-foot::after { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; border-color: var(--radish); }
+.drawer { border-left: 1px solid rgba(255, 46, 136, 0.45); }
+.type-card { --frame: var(--radish); }
+.type-card:hover { border-color: rgba(255, 46, 136, 0.45); }
+.modal-head, .modal-foot { background: var(--surface); }
+
+/* ── Titles: a short neon rule under page titles and panel titles ───────────── */
+.page-head h1 { position: relative; padding-bottom: 10px; }
+.page-head h1::after {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 44px; height: 2px;
+  background: linear-gradient(90deg, var(--green), var(--radish)); box-shadow: 0 0 10px rgba(39, 201, 63, 0.45);
+}
+.panel h3, .drawer h3, .category { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
+
+/* ── Controls: squarer edges, light on hover and focus ──────────────────────── */
+button, .button, input, select, textarea { border-radius: 3px; }
+button:not(.primary):not(.ghost):not(.danger):hover { border-color: rgba(39, 201, 63, 0.55); box-shadow: 0 0 10px rgba(39, 201, 63, 0.18), inset 0 0 10px rgba(39, 201, 63, 0.08); }
+button.danger:hover { box-shadow: 0 0 10px rgba(248, 81, 73, 0.25); }
+.badge, .chip { border-radius: 2px; }
+.badge::before, .status-dot { box-shadow: 0 0 8px currentColor; }
+.status-dot { box-shadow: 0 0 8px var(--green); }
+.status-dot.bad { box-shadow: 0 0 8px var(--fail); }
+
+/* ── Dashboard meters: flat, mono numbers, state colour glows ───────────────── */
+.meters { background: var(--surface-deep); }
+.meter { border-left-color: var(--hairline); }
+.meter span { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+.chart .ok { background: var(--green); opacity: 0.85; border-radius: 0; box-shadow: 0 0 8px rgba(39, 201, 63, 0.25); }
+.chart .bad { background: var(--radish); opacity: 0.85; }
+.legend i[style*="--fail"] { background: var(--radish) !important; }
+
+/* ── Tables: hairlines, green-tinted hover, sticky header on the surface ───── */
+th { background: var(--surface); border-bottom-color: var(--hairline); font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+td { border-bottom-color: rgba(48, 54, 61, 0.6); }
+tbody tr:hover { background: rgba(39, 201, 63, 0.05); }
+
+@media (prefers-reduced-motion: reduce) { .panel::before, .panel::after { transition: none; } }

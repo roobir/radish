@@ -137,4 +137,5 @@ The container image also ships [FreeRADIUS](https://freeradius.org) 3.2, which i
 under the GNU GPL v2. Radish runs it as a separate program (`radiusd`) and does not link to
 it; its source is the pinned upstream release named in the `Dockerfile`
 (`FREERADIUS_VERSION`, checksum-verified). The image's other components (Node.js, musl, OpenSSL,
-libcurl and the rest) keep their own licenses.
+libcurl and the rest) keep their own licenses. The console fonts, Inter and JetBrains Mono, are under the
+SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
