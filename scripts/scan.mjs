@@ -2,7 +2,8 @@
 //   npm run scan            every scanner that is installed (missing ones are reported, not fatal)
 //   npm run scan -- --strict  a missing scanner also fails
 // Scanners: npm audit, Trivy (vulnerabilities, secrets, misconfiguration), gitleaks (git
-// history), Semgrep CE (same rule packs as CI), hadolint (Dockerfile) and the house rule that
+// history), Semgrep CE (same rule packs as CI), hadolint (Dockerfile), actionlint (GitHub workflows,
+// when present) and the house rule that
 // source files stay at or under 150 lines unless they carry a size-exception.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -47,6 +48,7 @@ run('gitleaks (uncommitted files)', 'gitleaks', ['dir', '--no-banner', '--redact
 run('semgrep', 'semgrep', ['scan', '--metrics=off', '--error', '--quiet', '--config', 'p/javascript', '--config', 'p/nodejs', '--config', 'p/command-injection',
   '--config', 'p/security-audit', '--config', 'p/secrets', '--exclude', 'node_modules', '.']);
 run('hadolint', 'hadolint', ['--failure-threshold', 'warning', 'Dockerfile']);
+if (fs.existsSync(path.join(root, '.github/workflows'))) run('actionlint (GitHub workflows)', 'actionlint', []);
 fileSizes();
 
 console.log('\n── summary');
