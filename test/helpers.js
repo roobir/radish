@@ -9,12 +9,18 @@ import { loadConfig } from '../src/config.js';
 
 export const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'radish-test-'));
 
-export function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); });
-  });
+// Linux can hand the same ephemeral port out twice in a row once it is closed, so ports given
+// out in this process are remembered and never repeated.
+const givenPorts = new Set();
+export async function freePort() {
+  for (;;) {
+    const port = await new Promise((resolve, reject) => {
+      const server = net.createServer();
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => { const { port: chosen } = server.address(); server.close(() => resolve(chosen)); });
+    });
+    if (!givenPorts.has(port)) { givenPorts.add(port); return port; }
+  }
 }
 
 const FREERADIUS_CANDIDATES = [

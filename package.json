@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "RADISH_DATA_DIR=./data RADISH_SECURE_COOKIES=false node --watch src/server.js",
-    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 --test-force-exit \"test/**/*.test.js\"",
     "scan": "node scripts/scan.mjs"
   }
 }

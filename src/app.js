@@ -77,9 +77,16 @@ export function createRadish(config, log = console) {
   const timers = [];
   async function start() {
     certificates.ensure();
-    await restApi.listen(config.internalPort);
-    tacacsAddress = await tacacs.listen(config.tacacsPort, config.tacacsHost);
-    const httpAddress = await app.listen(config.httpPort, config.httpHost);
+    let httpAddress;
+    try {
+      await restApi.listen(config.internalPort);
+      tacacsAddress = await tacacs.listen(config.tacacsPort, config.tacacsHost);
+      httpAddress = await app.listen(config.httpPort, config.httpHost);
+    } catch (error) {
+      // Close whatever did open, so a failed start never leaves the process hanging.
+      await Promise.allSettled([app.close(), tacacs.close(), restApi.close()]);
+      throw new Error(`radish could not listen: ${error.message}`);
+    }
     supervisor.start();
     const housekeeping = () => { logs.prune(settings().logRetentionDays); audit.prune(365); sessions.prune(24); };
     housekeeping();

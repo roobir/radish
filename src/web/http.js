@@ -97,7 +97,11 @@ export function createApp({ publicDir, hsts = false, log = console }) {
   return {
     get: (p, ...h) => add('GET', p, ...h), post: (p, ...h) => add('POST', p, ...h),
     put: (p, ...h) => add('PUT', p, ...h), delete: (p, ...h) => add('DELETE', p, ...h),
-    listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
+    listen: (port, host) => new Promise((resolve, reject) => {
+      // Reject on EADDRINUSE etc.; otherwise a taken port would leave start() waiting forever.
+      server.once('error', reject);
+      server.listen(port, host, () => { server.off('error', reject); resolve(server.address()); });
+    }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
     server,
   };

@@ -93,7 +93,11 @@ export function createTacacsServer({ devices, handlers, logs, log = console }) {
   }
 
   return {
-    listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
+    listen: (port, host) => new Promise((resolve, reject) => {
+      // Reject on EADDRINUSE etc.; otherwise a taken port would leave start() waiting forever.
+      server.once('error', reject);
+      server.listen(port, host, () => { server.off('error', reject); resolve(server.address()); });
+    }),
     close: () => new Promise((resolve) => server.close(() => resolve())),
     server,
   };
