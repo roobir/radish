@@ -34,6 +34,7 @@ jobs:
   pr-standards:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # The checker and the profile come from the target branch, so a PR cannot weaken them.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -52,6 +53,7 @@ jobs:
 
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -62,6 +64,7 @@ jobs:
 
   scans:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -83,6 +86,7 @@ jobs:
 
   container:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build the test stage (FreeRADIUS, TACACS+ and LDAP integration tests)
@@ -94,6 +98,7 @@ jobs:
 
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [pr-standards, tests, scans, container]
     if: always()
     steps:
@@ -109,9 +114,11 @@ jobs:
           done
 
   release:
+    timeout-minutes: 60
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     needs: [gate]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write

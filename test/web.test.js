@@ -119,3 +119,17 @@ test('device types: catalogue, editable configuration with reset, per-device fil
   assert.match((await api.get(`/api/devices/${device.id}/snippet`)).data.radius, /pam_radius_auth/);
   assert.equal((await api.get('/api/templates/nope')).status, 404);
 });
+
+test('start fails fast and cleans up when a port is already taken', async () => {
+  const net = await import('node:net');
+  const config = await testConfig({ radiusEnabled: false });
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(config.httpPort, '127.0.0.1', resolve));
+  try {
+    const radish = createRadish(config, quietLog);
+    await assert.rejects(radish.start(), /could not listen: .*EADDRINUSE/);
+    await radish.stop();
+  } finally {
+    blocker.close();
+  }
+});

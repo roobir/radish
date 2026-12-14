@@ -43,7 +43,11 @@ export function createRadiusRestApi({ token, devices, engine, identity, logs, se
   });
 
   return {
-    listen: (port) => new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server.address()))),
+    listen: (port) => new Promise((resolve, reject) => {
+      // Reject on EADDRINUSE etc.; otherwise a taken port would leave start() waiting forever.
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(server.address()); });
+    }),
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

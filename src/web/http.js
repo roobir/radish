@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const MAX_BODY = 2 * 1024 * 1024;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 export const SECURITY_HEADERS = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -97,7 +97,11 @@ export function createApp({ publicDir, hsts = false, log = console }) {
   return {
     get: (p, ...h) => add('GET', p, ...h), post: (p, ...h) => add('POST', p, ...h),
     put: (p, ...h) => add('PUT', p, ...h), delete: (p, ...h) => add('DELETE', p, ...h),
-    listen: (port, host) => new Promise((resolve) => server.listen(port, host, () => resolve(server.address()))),
+    listen: (port, host) => new Promise((resolve, reject) => {
+      // Reject on EADDRINUSE etc.; otherwise a taken port would leave start() waiting forever.
+      server.once('error', reject);
+      server.listen(port, host, () => { server.off('error', reject); resolve(server.address()); });
+    }),
     close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
     server,
   };

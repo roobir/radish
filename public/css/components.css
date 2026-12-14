@@ -1,6 +1,6 @@
 /* Radish widgets: panels, buttons, forms, tables, status, dialogs, toasts. Work-center pieces
    (device-type cards, guides, tabs) are in workcenter.css. */
-.panel { background: linear-gradient(180deg, rgba(21, 27, 35, 0.92), rgba(13, 17, 23, 0.92)); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .panel-head h2 { flex: 1; }
 .panel.flush { padding: 0; overflow: hidden; }
