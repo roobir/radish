@@ -118,7 +118,8 @@ jobs:
 
   release:
     timeout-minutes: 60
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    # always(): pr-standards is skipped on tags, and a skipped ancestor would otherwise skip this job.
+    if: ${{ always() && needs.gate.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     needs: [gate]
     runs-on: ubuntu-latest
     permissions:
