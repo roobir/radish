@@ -1,11 +1,52 @@
-# Radish
+<p align="center">
+  <img src="public/icon.svg" alt="Radish" width="84">
+</p>
 
-<img src="public/icon.svg" alt="Radish" width="72" align="right">
+<h1 align="center">Radish</h1>
 
-Radish is a small AAA policy server for network and security devices: **RADIUS** (FreeRADIUS 3.2
-inside) and **TACACS+** (native), with policy sets, vendor templates, AD/LDAP, a web GUI and
-**live authentication logs**. Built for a home lab first and for enterprise labs next, where often only
-one result is needed: *F5 BIG-IP WAF Application Security Administrator*.
+<p align="center">
+  <b>A small AAA policy server for network and security devices.</b><br>
+  RADIUS (FreeRADIUS 3.2 inside) · TACACS+ (native) · policy sets · vendor templates · AD/LDAP · live authentication logs
+</p>
+
+<p align="center">
+  <a href="https://github.com/roobir/radish/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/roobir/radish?color=ff2e88&labelColor=0d1117"></a>
+  <a href="https://github.com/roobir/radish/pkgs/container/radish"><img alt="image" src="https://img.shields.io/badge/ghcr.io-roobir%2Fradish-ff2e88?labelColor=0d1117"></a>
+  <img alt="runtime" src="https://img.shields.io/badge/image-FROM%20scratch-27c93f?labelColor=0d1117">
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-27c93f?labelColor=0d1117"></a>
+</p>
+
+<p align="center">
+  <a href="#run-with-docker">Run it</a> ·
+  <a href="#a-tour">Tour</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#how-it-fits-together">Architecture</a> ·
+  <a href="docs/">Docs</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/live-logs.gif" alt="Live logs streaming RADIUS decisions, then the full decision trace of one login" width="900">
+</p>
+
+Built for a home lab first and for enterprise labs next, where often only one result is needed:
+*F5 BIG-IP WAF Application Security Administrator*. Every login is a decision you can read:
+which policy set matched, which rule, which profile, and why it failed.
+
+## A tour
+
+Recorded with [demo/](demo/): a throwaway Radish with the lab sample, real FreeRADIUS, invented
+devices and users and a live stream of logins (`cd demo && npm install && npm run record`).
+
+<table>
+<tr>
+<td width="50%"><b>Dashboard</b>: authentications per hour, pass rate, failure reasons and the latest failures<br><img src="docs/media/dashboard.gif" alt="The dashboard: counters, hourly chart, failure reasons"></td>
+<td width="50%"><b>Policy sets</b>: when each set applies, its rules top-down, what they return and how often they hit<br><img src="docs/media/policy.gif" alt="Policy sets with their authorization rules and hit counts"></td>
+</tr>
+<tr>
+<td><b>Device types</b>: per platform a guide, role profiles, the policies that cover it (or a suggested one, one click) and the device configuration<br><img src="docs/media/device-types.gif" alt="The F5 BIG-IP device type: guide, roles, policy and device configuration tabs"></td>
+<td><b>Policy simulator</b>: what would happen to this user on that device, without touching a device<br><img src="docs/media/simulator.gif" alt="Simulating a RADIUS login for a user on an F5 device"></td>
+</tr>
+</table>
 
 ## What it does
 
