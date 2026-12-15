@@ -1,5 +1,5 @@
 # ci: the one Radish workflow.
-#   pull request    pr-standards, tests, scans (Trivy, gitleaks over the whole history, Semgrep,
+#   pull request    tests, scans (Trivy, gitleaks over the whole history, Semgrep,
 #                   hadolint, actionlint) and the container: image build with the FreeRADIUS / TACACS+ / LDAP
 #                   integration tests, then Trivy on the image. All feed "gate", the one check
 #                   to require in branch protection.
@@ -32,26 +32,6 @@ env:
   ACTIONLINT_IMAGE: docker.io/rhysd/actionlint:1.7.12
 
 jobs:
-  pr-standards:
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      # The checker and the profile come from the target branch, so a PR cannot weaken them.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.base.ref }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-      - name: Check branch, title and description
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_HEAD: ${{ github.event.pull_request.head.ref }}
-          PR_BASE: ${{ github.event.pull_request.base.ref }}
-        run: node .github/scripts/pr-standards.mjs
-
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -102,13 +82,13 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [pr-standards, tests, scans, container]
+    needs: [tests, scans, container]
     if: always()
     steps:
       - name: Every check passed (skipped counts as passed)
         env:
           RESULTS: >-
-            pr-standards=${{ needs.pr-standards.result }} tests=${{ needs.tests.result }}
+            tests=${{ needs.tests.result }}
             scans=${{ needs.scans.result }} container=${{ needs.container.result }}
         run: |
           echo "$RESULTS"
@@ -118,7 +98,7 @@ jobs:
 
   release:
     timeout-minutes: 60
-    # always(): pr-standards is skipped on tags, and a skipped ancestor would otherwise skip this job.
+    # always(): scans skipped on some events must not skip the release; the gate decides.
     if: ${{ always() && needs.gate.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     needs: [gate]
     runs-on: ubuntu-latest

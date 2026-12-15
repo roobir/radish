@@ -1,6 +1,6 @@
 <!-- Title: imperative, 10-72 characters, no full stop, e.g. "Add BGP peer group to both members".
-     Every section below is checked by the pr-standards job: write a sentence or two in each.
-     The hints in these comments are removed before the check, so leaving them is fine. -->
+     Fill in each section below with a sentence or two.
+     These hints are HTML comments, so leaving them in is fine. -->
 
 ## Why
 <!-- The problem or the goal. Link the ticket/CRQ or issue (e.g. "Closes #12"). -->

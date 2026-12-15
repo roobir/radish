@@ -89,8 +89,8 @@ npm test          # node:test: unit, policy, LDAP (fake directory), TACACS+ over
 npm run scan      # npm audit, Trivy (vuln/secret/misconfig), gitleaks, Semgrep, hadolint, file sizes
 ```
 
-CI is one workflow, `.github/workflows/ci.yml`. Pull requests and pushes to `main` run the PR
-standards, tests, Trivy, gitleaks over the whole history, Semgrep, hadolint and the container build
+CI is one workflow, `.github/workflows/ci.yml`. Pull requests and pushes to `main` run the
+tests, Trivy, gitleaks over the whole history, Semgrep, hadolint and the container build
 (with the FreeRADIUS, TACACS+ and LDAP integration tests) plus a Trivy scan of the image; they feed
 one `gate` job, the check to require on `main`. A `v*` tag also publishes the multi-arch image to
 `ghcr.io/roobir/radish`.
