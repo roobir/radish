@@ -1,0 +1,12 @@
+{
+  "name": "radish-demo",
+  "private": true,
+  "type": "module",
+  "description": "Records the README animations: Radish with the lab sample, real FreeRADIUS and a stream of invented logins. Never part of the image.",
+  "scripts": {
+    "record": "node record.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
