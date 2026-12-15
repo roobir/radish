@@ -13,7 +13,7 @@ export async function render(main, ctx) {
     h('div', {}, input('s-ret', 'Keep auth logs (days)', settings.logRetentionDays, { type: 'number', min: 1, max: 3650 })),
     h('div', {}, input('s-lock', 'Lock internal users after N wrong passwords (0 = off)', settings.lockout.attempts, { type: 'number', min: 0, max: 100 })),
     h('div', {}, input('s-lockmin', 'Lockout duration (minutes)', settings.lockout.minutes, { type: 'number', min: 1, max: 1440 })),
-    h('div', { class: 'wide' }, h('label', { class: 'check', for: 's-sys' }, h('input', { id: 's-sys', type: 'checkbox', checked: settings.syslog.enabled, disabled: !isSuper }), 'Forward every log entry to syslog / SIEM')),
+    h('div', { class: 'wide' }, h('label', { class: 'check', for: 's-sys' }, h('input', { id: 's-sys', type: 'checkbox', checked: settings.syslog.enabled, disabled: !isSuper }), 'Forward every log entry and admin change to syslog / SIEM')),
     h('div', {}, input('s-host', 'Syslog host', settings.syslog.host)),
     h('div', {}, input('s-port', 'Syslog port', settings.syslog.port, { type: 'number', min: 1, max: 65535 })),
     h('div', {}, h('label', { for: 's-proto' }, 'Transport'), h('select', { id: 's-proto', disabled: !isSuper }, ['udp', 'tcp', 'tls'].map((p) => h('option', { value: p, selected: p === settings.syslog.protocol }, p)))),

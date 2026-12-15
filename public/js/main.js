@@ -12,7 +12,7 @@ export const SECTIONS = [
   { label: 'Policy', pages: [['policy', 'Policy sets'], ['r/radius_profiles', 'Authorization profiles'], ['r/shell_profiles', 'Shell profiles'], ['r/command_sets', 'Command sets']] },
   { label: 'Work Centers', pages: [['devicetypes', 'Device types'], ['r/devices', 'Network devices']] },
   { label: 'Identities', pages: [['r/users', 'Internal users'], ['r/identity_groups', 'Identity groups'], ['r/endpoints', 'Endpoints'], ['r/ldap_sources', 'AD / LDAP']] },
-  { label: 'Administration', pages: [['admins', 'Administrators'], ['certificates', 'EAP certificates'], ['settings', 'Settings & backup'], ['account', 'My account']] },
+  { label: 'Administration', pages: [['admins', 'Administrators'], ['certificates', 'EAP certificates'], ['settings', 'Settings & backup'], ['account', 'My account'], ['about', 'About']] },
 ];
 
 const PAGES = {
@@ -20,6 +20,7 @@ const PAGES = {
   simulate: () => import('./pages/simulate.js'), policy: () => import('./pages/policy.js'), devicetypes: () => import('./pages/devicetypes.js'),
   r: () => import('./crud.js'), admins: () => import('./pages/admins.js'), certificates: () => import('./pages/certificates.js'),
   settings: () => import('./pages/settings.js'), audit: () => import('./pages/audit.js'), account: () => import('./pages/account.js'),
+  about: () => import('./pages/about.js'),
 };
 
 const app = document.getElementById('app');
@@ -41,6 +42,7 @@ function renderShell() {
   const health = h('div', { class: 'health', id: 'health' });
   const user = h('div', { class: 'user-menu' },
     h('a', { href: '#/account', title: 'My account' }, `${ctx.session.admin.username}`),
+    h('a', { class: 'ghost icon-link', href: '#/about', 'aria-label': 'About Radish', title: 'About Radish' }, icon('info')),
     h('button', { class: 'ghost', 'aria-label': 'Sign out', title: 'Sign out', onClick: () => post('/api/logout').finally(() => boot()) }, icon('logout')));
   clear(app).className = 'console';
   app.append(h('header', { class: 'topbar' }, brand, sections, h('span', { class: 'spacer' }), health, user),
@@ -48,14 +50,19 @@ function renderShell() {
   refreshHealth();
 }
 
+// Redraws only when RADIUS / TACACS+ state changes: replacing the dots every 30 s restarted
+// their pulse (a visible blink), and emptying the box on a failed check made both vanish.
+let shownHealth = '';
 async function refreshHealth() {
   const box = document.getElementById('health');
   if (!box) return;
-  try {
-    const status = await get('/api/health/summary');
-    const item = (label, ok) => h('span', {}, h('i', { class: `status-dot${ok ? ' live' : ' bad'}` }), label);
-    box.replaceChildren(item('RADIUS', status.radius), item('TACACS+', status.tacacs));
-  } catch { box.replaceChildren(); }
+  let status;
+  try { status = await get('/api/health/summary'); } catch { return; } // keep what is shown; the next check retries
+  const state = `${status.radius}/${status.tacacs}`;
+  if (state === shownHealth && box.childElementCount) return;
+  shownHealth = state;
+  const item = (label, ok) => h('span', {}, h('i', { class: `status-dot${ok ? ' live' : ' bad'}` }), label);
+  box.replaceChildren(item('RADIUS', status.radius), item('TACACS+', status.tacacs));
 }
 
 async function route() {

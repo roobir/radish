@@ -60,7 +60,7 @@ h3 { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 /* Header: brand, main sections, status and the signed-in admin. */
 .topbar {
   position: sticky; top: 0; z-index: 10; height: 54px; display: flex; align-items: center; gap: 18px;
-  padding: 0 20px; background: rgba(9, 12, 17, 0.92); backdrop-filter: blur(8px);
+  padding: 0 20px; background: rgba(9, 12, 17, 0.97); /* no backdrop-filter: on a sticky bar over a fixed background it repaints and flickers in Chrome */
 }
 .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, var(--radish), rgba(255, 46, 136, 0.2) 35%, rgba(39, 201, 63, 0.25) 70%, var(--green)); opacity: 0.7; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
@@ -77,6 +77,8 @@ h3 { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .health span { display: inline-flex; align-items: center; gap: 6px; }
 .user-menu { display: flex; align-items: center; gap: 4px; padding-left: 14px; border-left: 1px solid var(--line); }
 .user-menu a { color: var(--text-2); font-size: 13px; }
+.user-menu .icon-link { display: inline-flex; padding: 6px; color: var(--muted); }
+.user-menu .icon-link:hover { color: var(--text); }
 
 /* Sub-tabs for the pages of the current section. */
 .subnav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgba(13, 17, 23, 0.7); overflow-x: auto; }

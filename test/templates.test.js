@@ -71,3 +71,16 @@ test('device configuration overrides fill placeholders per device', async () => 
   assert.equal(out.customized, true);
   assert.match(out.tacacs, /service ppp protocol ip/, 'TACACS+ stays built-in when only RADIUS was customised');
 });
+
+test('every suggested policy returns profiles of its own platform, and its groups are described', async () => {
+  const { POLICIES, GROUP_DESCRIPTIONS } = await import('../src/templates/policies.js');
+  for (const [key, policy] of Object.entries(POLICIES)) {
+    const template = LIBRARY.find((t) => t.key === key);
+    assert.ok(template, `policy for unknown device type ${key}`);
+    const own = new Set([...template.radiusProfiles, ...template.shellProfiles, ...template.commandSets].map((p) => p.name));
+    for (const rule of policy.rules) {
+      for (const name of [rule.radius, rule.shell, rule.commands].filter(Boolean)) assert.ok(own.has(name), `${key} / ${rule.name}: '${name}' is not a ${key} profile`);
+      if (rule.group) assert.ok(GROUP_DESCRIPTIONS[rule.group], `${key}: group ${rule.group} has no description`);
+    }
+  }
+});

@@ -1,10 +1,12 @@
 // One device type: Guide (steps with the device configuration inline, prerequisites, checks,
-// gotchas), Roles (profiles in Radish for this platform + add the built-in roles) and Device
-// configuration (edit the text pasted on the device; {{placeholders}} are filled per device).
+// gotchas), Roles (profiles in Radish for this platform + add the built-in roles), Policy (sets
+// that apply to it + create the suggested one, devicetype-policy.js) and Device configuration
+// (edit the text pasted on the device; {{placeholders}} are filled per device).
 import { get, post, put } from '../api.js';
 import { h, clear, pageHead, badge, fail, toast } from '../dom.js';
 import { editItem, cellValue } from '../crud.js';
 import { icon } from '../icons.js';
+import { policyView } from './devicetype-policy.js';
 
 const fillPreview = (text, s) => String(text).replaceAll('{{server}}', s.serverAddress || '<radish-address>').replaceAll('{{authPort}}', '1812')
   .replaceAll('{{acctPort}}', '1813').replaceAll('{{tacacsPort}}', '49').replaceAll('{{secret}}', '<radius-shared-secret>').replaceAll('{{tacacsKey}}', '<tacacs-key>');
@@ -57,7 +59,7 @@ export async function renderDetail(main, ctx, key) {
         type.config.custom.radius || type.config.custom.tacacs ? h('button', { onClick: () => save({ radius: '', tacacs: '' }) }, 'Reset to built-in') : null) : null);
   };
 
-  const views = { Guide: guide, Roles: roles, 'Device configuration': configuration };
+  const views = { Guide: guide, Roles: roles, Policy: () => policyView(type, key, () => renderDetail(clear(main), { ...ctx, query: { tab: 'Policy' } }, key), canWrite), 'Device configuration': configuration };
   const show = (name) => {
     for (const button of tabs.children) button.classList.toggle('active', button.textContent === name);
     clear(body).append(views[name]());
