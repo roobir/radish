@@ -13,6 +13,7 @@ const PATHS = {
   pause: 'M5.5 3.5v9M10.5 3.5v9',
   play: 'M5 3.5l7 4.5-7 4.5z',
   logout: 'M6.5 3H3.5v10h3M10 5l3 3-3 3M13 8H6.5',
+  info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 7.5V11M8 5v.01',
 };
 
 export function icon(name, label = '') {

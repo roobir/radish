@@ -26,9 +26,10 @@ export function seed(db, mode) {
 }
 
 // Adds a plan's groups, profiles and policy sets that are missing (matched by name); existing
-// objects are never changed. Used by first boot and by Settings › Add sample policy.
+// objects are never changed. Used by first boot, Settings › Add sample policy and Device types ›
+// Policy (which passes a plan object built by templates/policies.js instead of a plan name).
 export function addPlan(db, mode) {
-  const plan = SEED_PLANS[mode];
+  const plan = typeof mode === 'object' && mode ? mode : SEED_PLANS[mode];
   if (!plan) throw new Error(`unknown sample plan '${mode}' (${Object.keys(SEED_PLANS).join(', ')})`);
   const added = { profiles: 0, groups: 0, sets: 0 };
   {

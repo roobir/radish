@@ -6,6 +6,7 @@ import { describeLibrary, findTemplate, snippetFor, snippetTemplate } from '../t
 import { now } from '../db/database.js';
 import { addPlan } from '../seed.js';
 import { SEED_PLANS } from '../seed-plans.js';
+import { POLICIES, policyPlan } from '../templates/policies.js';
 
 const PLACEHOLDER_TEXT = { radius: '<radius-shared-secret>', tacacs: '<tacacs-key>' };
 const MAX_CONFIG = 20_000;
@@ -17,6 +18,20 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     radiusProfiles: db.all('SELECT id, name, decision, attributes FROM radius_profiles WHERE vendor = ? ORDER BY name', key).map((p) => ({ ...p, attributes: JSON.parse(p.attributes) })),
     shellProfiles: db.all('SELECT id, name, decision, default_priv, max_priv FROM shell_profiles WHERE vendor = ? ORDER BY name', key),
   });
+  // Policy sets that already apply to this platform (device.vendor equals / in), each with its
+  // rules and the names of the profiles they return; Network Access matches on the service.
+  const policySets = (key) => {
+    const names = (table) => Object.fromEntries(db.all(`SELECT id, name FROM ${table}`).map((r) => [r.id, r.name]));
+    const [radius, shell, commands] = [names('radius_profiles'), names('shell_profiles'), names('command_sets')];
+    const targets = (item) => (item.attr === 'device.vendor' && (item.op === 'equals' ? item.value === key : item.op === 'in' && String(item.value).split(',').map((v) => v.trim()).includes(key)))
+      || (key === 'network-access' && item.attr === 'request.service' && item.value === 'network-access');
+    return db.all('SELECT id, name, position, enabled, conditions FROM policy_sets ORDER BY position, id')
+      .map((set) => ({ ...set, conditions: JSON.parse(set.conditions) }))
+      .filter((set) => (set.conditions.items ?? []).some(targets))
+      .map((set) => ({ id: set.id, name: set.name, enabled: Boolean(set.enabled), conditions: set.conditions,
+        rules: db.all('SELECT name, enabled, hits, conditions, radius_profile_id, shell_profile_id, command_set_id FROM policy_rules WHERE policy_set_id = ? ORDER BY position, id', set.id)
+          .map((r) => ({ name: r.name, enabled: Boolean(r.enabled), hits: r.hits, conditions: JSON.parse(r.conditions), radius: radius[r.radius_profile_id] ?? null, shell: shell[r.shell_profile_id] ?? null, commands: commands[r.command_set_id] ?? null })) }));
+  };
   const known = (key) => {
     const template = findTemplate(key);
     if (!template) throw new HttpError(404, `no device type '${key}'`);
@@ -32,7 +47,9 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     known(params.key);
     const description = describeLibrary().find((t) => t.key === params.key);
     const custom = overrides()[params.key] ?? {};
-    return { ...description, ...usage(params.key), config: { builtin: snippetTemplate(params.key), custom: { radius: custom.radius ?? '', tacacs: custom.tacacs ?? '' } } };
+    const suggested = POLICIES[params.key] ?? null;
+    return { ...description, ...usage(params.key), config: { builtin: snippetTemplate(params.key), custom: { radius: custom.radius ?? '', tacacs: custom.tacacs ?? '' } },
+      policy: { sets: policySets(params.key), suggested, suggestedExists: Boolean(suggested && db.get('SELECT 1 AS x FROM policy_sets WHERE name = ?', suggested.name)) } };
   });
 
   // Save (or clear with empty text) the configuration text for a platform.
@@ -72,6 +89,22 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     }
     audit.record(admin.username, 'add device type roles', 'device type', template.label, `${created.length} objects`);
     return { created };
+  });
+
+  // Create the platform's suggested policy set: missing groups and profiles are added, existing
+  // ones (by name) are used as they are, and a set name that is taken is refused, never replaced.
+  app.post('/api/templates/:key/policy', requireRole('admin'), ({ params, body, admin }) => {
+    const template = known(params.key);
+    const groups = body.groups && typeof body.groups === 'object' ? body.groups : {};
+    for (const [from, to] of Object.entries(groups)) {
+      if (!/^[^\x00-\x1f]{1,128}$/.test(String(to))) throw new HttpError(400, `group name for ${from} must be 1-128 printable characters`);
+    }
+    const plan = policyPlan(template.key, { name: body.name, groups });
+    if (!plan) throw new HttpError(404, `no suggested policy for '${template.label}'`);
+    if (db.get('SELECT 1 AS x FROM policy_sets WHERE name = ?', plan.sets[0].name)) throw new HttpError(409, `a policy set named '${plan.sets[0].name}' already exists; pick another name or edit that set`);
+    const added = db.transaction(() => addPlan(db, plan));
+    audit.record(admin.username, 'create suggested policy', 'device type', template.label, `${plan.sets[0].name}: ${added.profiles} profiles, ${added.groups} groups`);
+    return { ...added, name: plan.sets[0].name };
   });
 
   // Add a sample policy (lab / enterprise / f5-waf): only missing groups, profiles and sets, by name.

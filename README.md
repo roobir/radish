@@ -15,8 +15,8 @@ one result is needed: *F5 BIG-IP WAF Application Security Administrator*.
 | Network access | 802.1X (PEAP-MSCHAPv2, EAP-TTLS, EAP-TLS) and MAB, with VLAN / ACL / SGT / re-auth results, accounting sessions and CoA (re-auth, disconnect) |
 | Identity | Internal users and groups, MAB endpoints and groups, AD/LDAP sources (LDAPS, nested AD groups) |
 | Policy | Ordered **policy sets** (when does it apply), identity source order, ordered **authorization rules** (first match), results: RADIUS authorization profiles, TACACS+ shell profiles, command sets |
-| Device types (Work Centers) | Per platform: a step-by-step onboarding guide (prerequisites, steps, checks, gotchas), its role profiles, and the device configuration (tmsh, set, clish, IOS, PAM...) which admins can edit; it is filled per device |
-| Live logs | Every RADIUS/TACACS+ decision, command and accounting record streamed to the GUI, with each policy step, the attributes returned and the failure reason; CSV export and syslog/SIEM forwarding (UDP, TCP, TLS) |
+| Device types (Work Centers) | Per platform: a step-by-step onboarding guide (prerequisites, steps, checks, gotchas), its role profiles, the policy sets that apply to it with a suggested one to create in one step, and the device configuration (tmsh, set, clish, IOS, PAM...) which admins can edit; it is filled per device |
+| Live logs | Every RADIUS/TACACS+ decision, command and accounting record streamed to the GUI, with each policy step, the attributes returned and the failure reason; CSV export and syslog/SIEM forwarding (UDP, TCP, TLS) of every decision and every admin change |
 | Tooling | Policy simulator, LDAP test, EAP certificate management (built-in CA or your PKI), JSON export/import, audit trail, Prometheus `/metrics` |
 | Administration | First-run setup with a one-time token, onboarding of GUI admins with temporary passwords, roles (readonly, operator, admin, superadmin), optional TOTP |
 
@@ -109,7 +109,7 @@ them; FreeRADIUS itself is tracked by its pinned version in the `Dockerfile`.
 docker run -d --name radish --read-only --tmpfs /tmp \
   -e RADISH_SECRET_KEY="$(openssl rand -hex 32)" -e RADISH_SECURE_COOKIES=false \
   -p 8080:8080 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.1.0
+  -v radish-data:/data ghcr.io/roobir/radish:0.1.3
 docker logs radish | grep "setup token"      # one-time token for the first sign-in
 ```
 

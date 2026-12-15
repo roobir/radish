@@ -118,6 +118,15 @@ test('device types: catalogue, editable configuration with reset, per-device fil
   assert.equal((await api.put('/api/templates/proxmox-ve/config', { radius: '', tacacs: '' })).data.customized, false);
   assert.match((await api.get(`/api/devices/${device.id}/snippet`)).data.radius, /pam_radius_auth/);
   assert.equal((await api.get('/api/templates/nope')).status, 404);
+
+  // Policy tab: not covered, create the suggestion with a renamed group, then a duplicate name is refused.
+  assert.deepEqual((await api.get('/api/templates/labber-pve')).data.policy.sets, []);
+  const created = await api.post('/api/templates/labber-pve/policy', { groups: { 'labber-admins': 'NetSec-Labber-Admins' } });
+  assert.deepEqual([created.status, created.data.sets, created.data.groups], [200, 1, 3]);
+  const [set] = (await api.get('/api/templates/labber-pve')).data.policy.sets;
+  assert.deepEqual(set.rules.map((r) => [r.name, r.radius]), [['Admins', 'labber-pve admin (Class labber-admin)'], ['Operators', 'labber-pve operator (Class labber-operator)'], ['Read-only', 'labber-pve read-only (Class labber-readonly)'], ['Default', 'DenyAccess']]);
+  assert.equal(set.rules[0].conditions.items[0].value, 'NetSec-Labber-Admins');
+  assert.equal((await api.post('/api/templates/labber-pve/policy', {})).status, 409);
 });
 
 test('start fails fast and cleans up when a port is already taken', async () => {

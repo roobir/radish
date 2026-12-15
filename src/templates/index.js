@@ -12,11 +12,12 @@ import { ciscoNxos, ciscoAsa } from './cisco-other.js';
 import fortinet from './fortinet.js';
 import opnsense from './opnsense.js';
 import proxmox from './proxmox.js';
+import labber from './labber.js';
 import { linuxDebian, linuxRhel } from './linux.js';
 import { juniper, arista, generic } from './others.js';
 import networkAccess from './network-access.js';
 
-export const VENDORS = [f5, paloalto, panorama, checkpoint, checkpointSms, fortinet, opnsense, ciscoIos, ciscoNxos, ciscoAsa, juniper, arista, proxmox, linuxRhel, linuxDebian, generic];
+export const VENDORS = [f5, paloalto, panorama, checkpoint, checkpointSms, fortinet, opnsense, ciscoIos, ciscoNxos, ciscoAsa, juniper, arista, proxmox, labber, linuxRhel, linuxDebian, generic];
 export const LIBRARY = [...VENDORS, networkAccess];
 export const NETWORK_ACCESS = networkAccess;
 

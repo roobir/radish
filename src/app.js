@@ -1,6 +1,7 @@
 // Builds the whole Radish service from a config object: database, policy engine, TACACS+
 // server, FreeRADIUS bridge + supervisor and the web GUI/API. server.js only starts it;
 // tests call createRadish() with a temporary data dir and random ports.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db/database.js';
@@ -38,8 +39,8 @@ export function createRadish(config, log = console) {
   const box = createSecretBox(loadMasterKey(config, log));
   seed(db, config.seed);
   const settings = () => ({ ...DEFAULT_SETTINGS, ...db.getSetting('settings', {}) });
-  const audit = createAudit(db);
   const syslog = createSyslogForwarder(log);
+  const audit = createAudit(db, { forward: (entry) => syslog.forward(entry) });
   syslog.configure(settings().syslog);
   const logs = createLogStore({ db, forwarders: [syslog.forward] });
   const devices = createDevices({ db, box });
@@ -61,6 +62,9 @@ export function createRadish(config, log = console) {
   const definitions = resourceDefinitions();
   const startedAt = new Date().toISOString();
   app.get('/api/session', (context) => auth.status(context));
+  // Administration › About: the running version (package.json ships in the image at /app).
+  const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  app.get('/api/about', auth.requireRole('readonly'), () => ({ version, startedAt }));
   app.post('/api/setup', (context) => auth.setup(context));
   app.post('/api/login', (context) => auth.login(context));
   app.post('/api/logout', auth.requireRole('readonly'), (context) => auth.logout(context));
