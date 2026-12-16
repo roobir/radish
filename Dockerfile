@@ -75,8 +75,12 @@ ENV NODE_ENV=production HOME=/tmp TMPDIR=/tmp RADISH_DATA_DIR=/data RADISH_RUN_D
     RADISH_FREERADIUS_PREFIX=/opt/freeradius LD_LIBRARY_PATH=/opt/freeradius/lib
 # Smoke tests without a shell: node:sqlite loads, radiusd links, and `radiusd -C` loads every
 # module with a generated config (catches dlopen'ed pieces such as OpenSSL providers).
+# Three exec-form RUNs on purpose: this stage is FROM scratch, so there is no shell to join them.
+# hadolint ignore=DL3059
 RUN ["/usr/local/bin/node", "-e", "import('node:sqlite').then(() => console.log('node', process.version, 'ok'))"]
+# hadolint ignore=DL3059
 RUN ["/opt/freeradius/sbin/radiusd", "-v"]
+# hadolint ignore=DL3059
 RUN ["/usr/local/bin/node", "src/selfcheck.js"]
 USER 65532:65532
 EXPOSE 8080 1812/udp 1813/udp 4949

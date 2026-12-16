@@ -54,6 +54,7 @@ function testOne(actual, op, expected) {
     case 'in': return listOf(expected).includes(a);
     case 'matches': {
       if (String(expected).length > MAX_PATTERN) return false;
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- admin-written condition, capped at MAX_PATTERN above; a bad pattern never matches
       try { return new RegExp(String(expected), 'i').test(String(actual ?? '')); } catch { return false; }
     }
     case 'in_cidr': return listOf(expected).some((cidr) => inCidr(String(actual), cidr));
