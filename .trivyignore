@@ -1,0 +1,4 @@
+# Accepted Trivy findings; every entry has a reason and an expiry. Reviewed 2026-12-16.
+# KSV-0125 (deploy/k8s/deployment.yaml): ghcr.io is not on Trivy's built-in list of
+# trusted registries.
+KSV-0125 exp:2027-12-31

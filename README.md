@@ -150,7 +150,7 @@ them; FreeRADIUS itself is tracked by its pinned version in the `Dockerfile`.
 docker run -d --name radish --read-only --tmpfs /tmp \
   -e RADISH_SECRET_KEY="$(openssl rand -hex 32)" -e RADISH_SECURE_COOKIES=false \
   -p 8080:8080 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.1.3
+  -v radish-data:/data ghcr.io/roobir/radish:0.1.5
 docker logs radish | grep "setup token"      # one-time token for the first sign-in
 ```
 

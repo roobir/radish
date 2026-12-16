@@ -47,6 +47,7 @@ export function createApp({ publicDir, hsts = false, log = console }) {
   const routes = [];
   const add = (method, pattern, ...handlers) => {
     const names = [];
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- route patterns are string literals in the code, never request data
     const regex = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, name) => { names.push(name); return '([^/]+)'; })}$`);
     routes.push({ method, regex, names, handlers });
   };
