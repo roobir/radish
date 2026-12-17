@@ -13,7 +13,7 @@ export async function render(main, ctx) {
   const totp = h('div', {});
   const startTotp = async () => {
     try {
-      const { secret, uri } = await post('/api/me/totp/start');
+      const { secret, uri } = await post('/api/me/totp/start', { password: totp.querySelector('#m-totp-pass').value });
       totp.replaceChildren(h('p', {}, 'Add this key to your authenticator app (time-based, 6 digits):'), h('pre', { class: 'snippet' }, secret.match(/.{1,4}/g).join(' ')),
         h('p', { class: 'help' }, uri), h('label', { for: 'm-code' }, 'Code from the app'), h('input', { id: 'm-code', inputmode: 'numeric', autocomplete: 'one-time-code' }),
         h('p', {}, h('button', { class: 'primary', onClick: async () => {
@@ -21,7 +21,9 @@ export async function render(main, ctx) {
         } }, 'Confirm')));
     } catch (error) { fail(error); }
   };
-  totp.append(ctx.session.admin.totp ? h('p', {}, 'TOTP is enabled. A superadmin can reset it if you lose your device.') : h('button', { onClick: startTotp }, 'Enable TOTP'));
+  totp.append(...(ctx.session.admin.totp ? [h('p', {}, 'TOTP is enabled. A superadmin can reset it if you lose your device.')]
+    : [h('label', { for: 'm-totp-pass' }, 'Current password'), h('input', { id: 'm-totp-pass', type: 'password', autocomplete: 'current-password' }),
+      h('p', {}, h('button', { onClick: startTotp }, 'Enable TOTP'))]));
 
   main.append(pageHead('My account', `${ctx.session.admin.username} (${ctx.session.admin.role})`),
     h('div', { class: 'grid cols-2' }, h('div', { class: 'panel' }, h('h3', {}, 'Password'), pass), h('div', { class: 'panel' }, h('h3', {}, 'Two-factor sign-in'), totp)));

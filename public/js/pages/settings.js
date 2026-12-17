@@ -13,17 +13,20 @@ export async function render(main, ctx) {
     h('div', {}, input('s-ret', 'Keep auth logs (days)', settings.logRetentionDays, { type: 'number', min: 1, max: 3650 })),
     h('div', {}, input('s-lock', 'Lock internal users after N wrong passwords (0 = off)', settings.lockout.attempts, { type: 'number', min: 0, max: 100 })),
     h('div', {}, input('s-lockmin', 'Lockout duration (minutes)', settings.lockout.minutes, { type: 'number', min: 1, max: 1440 })),
+    h('div', {}, input('s-tz', 'Time zone for time.hour / time.weekday rules', settings.timeZone, { placeholder: 'Asia/Dubai (empty = server clock)' })),
     h('div', { class: 'wide' }, h('label', { class: 'check', for: 's-sys' }, h('input', { id: 's-sys', type: 'checkbox', checked: settings.syslog.enabled, disabled: !isSuper }), 'Forward every log entry and admin change to syslog / SIEM')),
     h('div', {}, input('s-host', 'Syslog host', settings.syslog.host)),
     h('div', {}, input('s-port', 'Syslog port', settings.syslog.port, { type: 'number', min: 1, max: 65535 })),
     h('div', {}, h('label', { for: 's-proto' }, 'Transport'), h('select', { id: 's-proto', disabled: !isSuper }, ['udp', 'tcp', 'tls'].map((p) => h('option', { value: p, selected: p === settings.syslog.protocol }, p)))),
-    h('div', {}, h('label', { for: 's-fmt' }, 'Format'), h('select', { id: 's-fmt', disabled: !isSuper }, ['rfc5424', 'json'].map((p) => h('option', { value: p, selected: p === settings.syslog.format }, p)))));
+    h('div', {}, h('label', { for: 's-fmt' }, 'Format'), h('select', { id: 's-fmt', disabled: !isSuper }, ['rfc5424', 'json'].map((p) => h('option', { value: p, selected: p === settings.syslog.format }, p)))),
+    h('div', { class: 'wide' }, h('label', { for: 's-ca' }, 'CA certificate for TLS (PEM, optional: replaces the public CAs)'),
+      h('textarea', { id: 's-ca', rows: 3, value: settings.syslog.caPem ?? '', disabled: !isSuper, placeholder: '-----BEGIN CERTIFICATE-----' })));
   const value = (id) => form.querySelector(`#${id}`);
   const save = async () => {
     try {
-      await put('/api/settings', { serverAddress: value('s-addr').value, logRetentionDays: Number(value('s-ret').value),
+      await put('/api/settings', { serverAddress: value('s-addr').value, timeZone: value('s-tz').value, logRetentionDays: Number(value('s-ret').value),
         lockout: { attempts: Number(value('s-lock').value), minutes: Number(value('s-lockmin').value) },
-        syslog: { enabled: value('s-sys').checked, host: value('s-host').value, port: Number(value('s-port').value), protocol: value('s-proto').value, format: value('s-fmt').value } });
+        syslog: { enabled: value('s-sys').checked, host: value('s-host').value, port: Number(value('s-port').value), protocol: value('s-proto').value, format: value('s-fmt').value, caPem: value('s-ca').value } });
       toast('Settings saved', 'ok');
     } catch (error) { fail(error); }
   };

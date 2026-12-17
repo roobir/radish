@@ -66,7 +66,7 @@ export function testLdap(source) {
     output.textContent = 'Testing…';
     try {
       const result = await post(`/api/ldap/${source.id}/test`, { username: input.value });
-      output.textContent = `${result.ok ? 'OK' : 'Failed'}: ${result.message}${result.groups ? `. Groups: ${result.groups.join(', ')}` : ''} (${result.ms} ms)`;
+      output.textContent = `${result.ok ? 'OK' : 'Failed'}: ${result.message}${result.groups ? `. Groups: ${result.groups.join(', ')}` : ''} (${result.ms} ms)${result.warning ? `. Warning: ${result.warning}` : ''}`;
     } catch (error) { output.textContent = `Failed: ${error.message}`; }
   };
   const close = modal(`Test ${source.name}`, h('div', {}, h('label', { for: 'ldap-user' }, 'User to look up'), input, output),

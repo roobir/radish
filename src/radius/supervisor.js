@@ -6,12 +6,16 @@ import fs from 'node:fs';
 import { writeRaddb } from './raddb.js';
 
 const KEEP_LINES = 200;
+// A run this long counts as healthy: the next crash restarts after 2 s again, not after the
+// back-off earlier crashes built up (restarts stays the lifetime total for the GUI and metrics).
+const STABLE_RUN_MS = 10 * 60_000;
 
-export function createSupervisor({ config, restBase, certs, log = console }) {
+export function createSupervisor({ config, restBase, certs, log = console, stableRunMs = STABLE_RUN_MS }) {
   const state = { running: false, pid: null, restarts: 0, startedAt: null, lastExit: null, lines: [], enabled: config.radiusEnabled };
   let child = null;
   let stopping = false;
   let timer = null;
+  let crashesInRow = 0;
 
   const remember = (text) => {
     for (const line of text.split('\n').filter(Boolean)) {
@@ -40,11 +44,13 @@ export function createSupervisor({ config, restBase, certs, log = console }) {
     child.stderr.on('data', (chunk) => remember(chunk.toString()));
     child.on('error', (error) => remember(`spawn failed: ${error.message}`));
     child.on('exit', (code, signal) => {
+      const ranMs = Date.now() - Date.parse(state.startedAt);
       Object.assign(state, { running: false, pid: null, lastExit: `exited with ${signal ?? `code ${code}`} at ${new Date().toISOString()}` });
       child = null;
       if (stopping) return;
       state.restarts += 1;
-      const delay = Math.min(30_000, 1000 * 2 ** Math.min(state.restarts, 5));
+      crashesInRow = ranMs >= stableRunMs ? 1 : crashesInRow + 1;
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(crashesInRow, 5));
       log.error(`radish: radiusd ${state.lastExit}; restarting in ${delay / 1000}s`);
       timer = setTimeout(start, delay);
     });

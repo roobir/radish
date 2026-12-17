@@ -84,6 +84,8 @@ export function validateResource(definition, input, { existing = null, box, dict
           if (field.name === 'password') Object.assign(values, { nt_hash_enc: peapAllowed(input, existing) ? box.encrypt(ntHash(String(value))) : null, failed_count: 0, locked_until: null });
         }
         break;
+      case 'readonly':
+        break; // shown in the GUI, set only by Radish itself (e.g. users.uuid)
       case 'unlock':
         if (value === true) Object.assign(values, { failed_count: 0, locked_until: null });
         break;

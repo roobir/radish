@@ -5,9 +5,11 @@ import { ROLES } from './auth.js';
 import { hashPassword, verifyPassword, passwordProblems } from '../lib/passwords.js';
 import { newTotpSecret, verifyTotp, otpauthUri } from '../lib/totp.js';
 import { now } from '../db/database.js';
+import { isTimeZone } from '../policy/clock.js';
+import { checkCaBundle } from '../lib/pem.js';
 
 const USERNAME = /^[A-Za-z0-9._@-]{3,64}$/;
-export const DEFAULT_SETTINGS = { serverAddress: '', logRetentionDays: 30, lockout: { attempts: 5, minutes: 15 }, syslog: { enabled: false, host: '', port: 514, protocol: 'udp', format: 'rfc5424' } };
+export const DEFAULT_SETTINGS = { serverAddress: '', timeZone: '', logRetentionDays: 30, lockout: { attempts: 5, minutes: 15 }, syslog: { enabled: false, host: '', port: 514, protocol: 'udp', format: 'rfc5424', caPem: '' } };
 
 export function registerAdmin(app, { db, box, requireRole, audit, onSettingsChanged }) {
   const listAdmins = () => db.all('SELECT id, username, role, disabled, must_change_password, created_at, last_login_at, totp_secret_enc IS NOT NULL AS totp FROM admins ORDER BY username')
@@ -71,7 +73,12 @@ export function registerAdmin(app, { db, box, requireRole, audit, onSettingsChan
     return { ok: true };
   });
 
-  app.post('/api/me/totp/start', requireRole('readonly'), ({ admin }) => {
+  // Enrolment needs the current password, and an enrolled device can only be replaced after a
+  // superadmin reset: a stolen session cookie alone must not be able to take over the second factor.
+  app.post('/api/me/totp/start', requireRole('readonly'), ({ body, admin }) => {
+    const row = db.get('SELECT password_hash, totp_secret_enc FROM admins WHERE id = ?', admin.id);
+    if (row.totp_secret_enc) throw new HttpError(409, 'TOTP is already on; a superadmin can reset it if you lose your device');
+    if (!verifyPassword(String(body.password ?? ''), row.password_hash)) throw new HttpError(400, 'current password is wrong');
     const secret = newTotpSecret();
     pendingTotp.set(admin.id, { secret, expires: Date.now() + 10 * 60_000 });
     return { secret, uri: otpauthUri(secret, admin.username) };
@@ -93,6 +100,11 @@ export function registerAdmin(app, { db, box, requireRole, audit, onSettingsChan
     const current = { ...DEFAULT_SETTINGS, ...db.getSetting('settings', {}) };
     const next = { ...current };
     if (body.serverAddress !== undefined) next.serverAddress = String(body.serverAddress).trim().slice(0, 253);
+    if (body.timeZone !== undefined) {
+      const zone = String(body.timeZone).trim();
+      if (zone && (zone.length > 64 || !isTimeZone(zone))) throw new HttpError(400, 'time zone: an IANA name such as Asia/Dubai or UTC, or empty for the server clock');
+      next.timeZone = zone;
+    }
     if (body.logRetentionDays !== undefined) {
       const days = Number(body.logRetentionDays);
       if (!Number.isInteger(days) || days < 1 || days > 3650) throw new HttpError(400, 'log retention: 1-3650 days');
@@ -106,12 +118,14 @@ export function registerAdmin(app, { db, box, requireRole, audit, onSettingsChan
       next.lockout = { attempts, minutes };
     }
     if (body.syslog) {
-      const { enabled, host = '', port = 514, protocol = 'udp', format = 'rfc5424' } = body.syslog;
+      const { enabled, host = '', port = 514, protocol = 'udp', format = 'rfc5424', caPem = '' } = body.syslog;
       if (!['udp', 'tcp', 'tls'].includes(protocol)) throw new HttpError(400, 'syslog protocol: udp, tcp or tls');
       if (!['rfc5424', 'json'].includes(format)) throw new HttpError(400, 'syslog format: rfc5424 or json');
       if (!Number.isInteger(Number(port)) || port < 1 || port > 65535) throw new HttpError(400, 'syslog port: 1-65535');
       if (enabled && !/^[A-Za-z0-9.:-]{1,253}$/.test(host)) throw new HttpError(400, 'syslog host: a host name or IP');
-      next.syslog = { enabled: Boolean(enabled), host, port: Number(port), protocol, format };
+      const caProblem = checkCaBundle(String(caPem));
+      if (caProblem) throw new HttpError(400, `syslog CA certificate: ${caProblem}`);
+      next.syslog = { enabled: Boolean(enabled), host, port: Number(port), protocol, format, caPem: String(caPem).trim() };
     }
     db.setSetting('settings', next);
     audit.record(admin.username, 'update', 'settings', 'global', next);

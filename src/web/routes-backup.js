@@ -5,6 +5,7 @@
 import { HttpError } from './http.js';
 import { now } from '../db/database.js';
 import { checkImport } from './import-checks.js';
+import { importUsers } from './import-users.js';
 
 const FORMAT = 'radish-config/1';
 const SIMPLE = {
@@ -20,6 +21,7 @@ const SIMPLE = {
 const KEY = { endpoints: 'mac' };
 const TIMESTAMPED = (table) => table !== 'identity_groups';
 const JSON_COLUMNS = new Set(['attributes', 'rules', 'conditions', 'identity_sources']);
+const RESULT_REFS = [['radius_profile', 'radius_profiles', 'RADIUS profile'], ['shell_profile', 'shell_profiles', 'shell profile'], ['command_set', 'command_sets', 'command set']];
 
 export function registerBackup(app, { db, requireRole, audit, dictionary }) {
   const pick = (row, columns) => Object.fromEntries(columns.map((c) => [c, JSON_COLUMNS.has(c) ? JSON.parse(row[c]) : row[c]]));
@@ -28,7 +30,7 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
   app.get('/api/export', requireRole('admin'), ({ admin, response }) => {
     const out = { format: FORMAT, exportedAt: now(), exportedBy: admin.username };
     for (const [table, columns] of Object.entries(SIMPLE)) out[table] = db.all(`SELECT * FROM ${table} ORDER BY id`).map((row) => pick(row, columns));
-    out.users = db.all('SELECT * FROM users ORDER BY id').map((row) => ({ ...pick(row, ['username', 'allow_peap', 'description', 'enabled', 'expires_at']), groups: JSON.parse(row.groups) }));
+    out.users = db.all('SELECT * FROM users ORDER BY id').map((row) => ({ ...pick(row, ['username', 'uuid', 'email', 'display_name', 'allow_peap', 'description', 'enabled', 'expires_at']), groups: JSON.parse(row.groups) }));
     out.policy_rules = db.all('SELECT r.*, s.name AS policy_set FROM policy_rules r JOIN policy_sets s ON s.id = r.policy_set_id ORDER BY s.position, r.position').map((row) => ({
       policy_set: row.policy_set, name: row.name, position: row.position, enabled: row.enabled, conditions: JSON.parse(row.conditions), description: row.description,
       radius_profile: nameOf('radius_profiles', row.radius_profile_id), shell_profile: nameOf('shell_profiles', row.shell_profile_id), command_set: nameOf('command_sets', row.command_set_id),
@@ -55,21 +57,23 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
           counts[table] = (counts[table] ?? 0) + 1;
         }
       }
-      for (const user of body.users ?? []) {
-        const existing = db.get('SELECT id FROM users WHERE username = ?', user.username);
-        if (existing) db.run('UPDATE users SET groups = ?, allow_peap = ?, description = ?, enabled = ?, expires_at = ?, updated_at = ? WHERE id = ?', JSON.stringify(user.groups ?? []), user.allow_peap ? 1 : 0, user.description ?? '', user.enabled ? 1 : 0, user.expires_at ?? null, t, existing.id);
-        else db.run('INSERT INTO users (username, groups, allow_peap, description, enabled, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)', user.username, JSON.stringify(user.groups ?? []), user.allow_peap ? 1 : 0, user.description ?? '', user.expires_at ?? null, t, t);
-        counts.users = (counts.users ?? 0) + 1;
-      }
+      const users = importUsers(db, body.users, t);
+      if (users.count) counts.users = users.count;
+      if (users.newUuids) counts.users_with_new_uuid = users.newUuids;
       const idOf = (table, name) => (name ? db.get(`SELECT id FROM ${table} WHERE name = ?`, name)?.id ?? null : null);
       const touchedSets = new Set((body.policy_rules ?? []).map((rule) => rule.policy_set));
       for (const setName of touchedSets) db.run('DELETE FROM policy_rules WHERE policy_set_id = ?', idOf('policy_sets', setName));
       for (const rule of body.policy_rules ?? []) {
         const setId = idOf('policy_sets', rule.policy_set);
         if (!setId) throw new HttpError(400, `rule '${rule.name}' refers to unknown policy set '${rule.policy_set}'`);
+        // A named result that does not exist would silently become "no result" (every login
+        // through that rule rejected), so the whole import is refused and rolled back instead.
+        const results = Object.fromEntries(RESULT_REFS.map(([field, table]) => [field, idOf(table, rule[field])]));
+        const missing = RESULT_REFS.find(([field]) => rule[field] && !results[field]);
+        if (missing) throw new HttpError(400, `rule '${rule.name}' in '${rule.policy_set}' refers to unknown ${missing[2]} '${rule[missing[0]]}'; nothing was imported`);
         db.run('INSERT INTO policy_rules (policy_set_id, name, position, enabled, conditions, radius_profile_id, shell_profile_id, command_set_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           setId, rule.name, rule.position ?? 100, rule.enabled === undefined || rule.enabled ? 1 : 0, JSON.stringify(rule.conditions ?? { match: 'all', items: [] }),
-          idOf('radius_profiles', rule.radius_profile), idOf('shell_profiles', rule.shell_profile), idOf('command_sets', rule.command_set), rule.description ?? '', t, t);
+          results.radius_profile, results.shell_profile, results.command_set, rule.description ?? '', t, t);
         counts.policy_rules = (counts.policy_rules ?? 0) + 1;
       }
     });

@@ -20,8 +20,9 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
   };
 
   // Wrong passwords count per user; after `attempts` the account locks for `minutes` (device
-  // logins only; attempts 0 = off). A correct password resets the counter.
-  function internal(username, password, verify, steps) {
+  // logins only; attempts 0 = off). A correct password resets the counter. dryRun (the GUI
+  // simulator) checks the password the same way but changes no counter or timestamp.
+  function internal(username, password, verify, steps, dryRun) {
     const user = db.get('SELECT * FROM users WHERE username = ?', username);
     if (!user) { if (verify) verifyPassword(password ?? 'x', DUMMY_HASH); steps.push('Internal Users: user not found'); return { status: 'not_found' }; }
     const stamp = new Date().toISOString();
@@ -30,6 +31,7 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
     if (user.locked_until && user.locked_until > stamp) { steps.push(`Internal Users: locked until ${user.locked_until} after repeated wrong passwords`); return { status: 'locked', source: 'internal' }; }
     const groups = JSON.parse(user.groups);
     if (verify && !verifyPassword(password ?? '', user.password_hash)) {
+      if (dryRun) { steps.push('Internal Users: wrong password (simulation: lockout counter not changed)'); return { status: 'bad_password', source: 'internal', groups }; }
       const { attempts = 5, minutes = 15 } = lockout();
       const failures = user.failed_count + 1;
       const locks = attempts > 0 && failures >= attempts;
@@ -37,7 +39,7 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
       steps.push(locks ? `Internal Users: wrong password, account locked for ${minutes} minutes` : `Internal Users: wrong password (${failures}${attempts > 0 ? ` of ${attempts}` : ''})`);
       return { status: 'bad_password', source: 'internal', groups };
     }
-    if (verify) db.run('UPDATE users SET failed_count = 0, locked_until = NULL, last_auth_at = ? WHERE id = ?', stamp, user.id);
+    if (verify && !dryRun) db.run('UPDATE users SET failed_count = 0, locked_until = NULL, last_auth_at = ? WHERE id = ?', stamp, user.id);
     steps.push(verify ? 'Internal Users: password verified' : 'Internal Users: user found');
     return { status: 'ok', source: 'internal', groups, user };
   }
@@ -62,13 +64,14 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
   }
 
   // sources: ["internal", "ldap:Corp AD", ...]. verify=false only looks the user up (EAP
-  // post-auth, TACACS+ authorization) because the password was already checked.
-  async function authenticate(sources, username, password, { verify = true, steps = [] } = {}) {
+  // post-auth, TACACS+ authorization) because the password was already checked. dryRun leaves
+  // internal users untouched; an LDAP bind is still a real bind, so AD counts a wrong password.
+  async function authenticate(sources, username, password, { verify = true, steps = [], dryRun = false } = {}) {
     if (!username) { steps.push('No user name in the request'); return { status: 'not_found', groups: [], steps }; }
     let lastError = null;
     for (const source of sources) {
       const result = source === 'internal'
-        ? internal(username, password, verify, steps)
+        ? internal(username, password, verify, steps, dryRun)
         : source.startsWith('ldap:') ? await directory(source.slice(5), username, password, verify, steps) : { status: 'not_found' };
       if (result.status === 'error') { lastError = result; continue; }
       if (result.status !== 'not_found') return { groups: [], ...result, steps };
@@ -76,9 +79,9 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
     return lastError ? { ...lastError, groups: [], steps } : { status: 'not_found', groups: [], steps };
   }
 
-  function endpoint(mac) {
+  function endpoint(mac, { dryRun = false } = {}) {
     const row = db.get('SELECT * FROM endpoints WHERE mac = ?', normalizeMac(mac));
-    if (row) db.run('UPDATE endpoints SET last_seen_at = ? WHERE id = ?', new Date().toISOString(), row.id);
+    if (row && !dryRun) db.run('UPDATE endpoints SET last_seen_at = ? WHERE id = ?', new Date().toISOString(), row.id);
     return row ? { found: true, group: row.group_name, enabled: Boolean(row.enabled) } : { found: false, group: '' };
   }
 

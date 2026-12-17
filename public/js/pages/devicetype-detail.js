@@ -8,6 +8,7 @@ import { editItem, cellValue } from '../crud.js';
 import { icon } from '../icons.js';
 import { policyView } from './devicetype-policy.js';
 import { fillGuide, guideForm, snippetBlock } from './guide-fill.js';
+import { blockPart } from '../blocks.js';
 
 const list = (items) => h('ul', {}, (items ?? []).map((text) => h('li', {}, text)));
 
@@ -19,11 +20,13 @@ export async function renderDetail(main, ctx, key) {
   const tabs = h('div', { class: 'tabs', role: 'tablist' });
   const reload = () => renderDetail(clear(main), ctx, key);
 
-  // Steps with their paste blocks; the form above refills the blocks as the person types.
+  // Steps with their paste blocks (or the part of one a step names with until/from); the form
+  // above refills the blocks as the person types.
+  const stepBlock = (step) => (step.code ? blockPart(config()[step.code], step) : '');
   const guide = () => {
     const steps = h('ol', { class: 'walk' });
     const drawSteps = () => steps.replaceChildren(...(type.guide?.steps ?? []).map((step) => h('li', {}, h('h2', {}, step.title), h('p', {}, step.text),
-      step.code && config()[step.code] ? snippetBlock(fillGuide(config()[step.code], settings)) : null)));
+      stepBlock(step) ? snippetBlock(fillGuide(stepBlock(step), settings)) : null)));
     drawSteps();
     const usesTacacs = (type.guide?.steps ?? []).some((step) => step.code === 'tacacs' && config().tacacs.includes('{{tacacsKey}}'));
     const usesBlocks = (type.guide?.steps ?? []).some((step) => step.code && config()[step.code]);

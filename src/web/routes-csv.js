@@ -22,7 +22,7 @@ function coerce(field, raw) {
 export function registerCsv(app, { db, definitions, requireRole, audit, box, dictionary }) {
   app.get('/api/import/csv/:resource/template', requireRole('readonly'), ({ params }) => {
     if (!Object.hasOwn(IMPORTABLE, params.resource)) throw new HttpError(404, `CSV import supports ${Object.keys(IMPORTABLE).join(', ')}`);
-    const fields = definitions[params.resource].fields.filter((f) => !['unlock'].includes(f.type)).map((f) => f.name);
+    const fields = definitions[params.resource].fields.filter((f) => !['unlock', 'readonly'].includes(f.type)).map((f) => f.name);
     return { header: fields.join(','), listSeparator: ';' };
   });
 
@@ -34,7 +34,7 @@ export function registerCsv(app, { db, definitions, requireRole, audit, box, dic
     let parsed;
     try { parsed = parseCsv(body.csv); } catch (error) { throw new HttpError(400, error.message); }
     if (!parsed.header.includes(key)) throw new HttpError(400, `the header must include '${key}'`);
-    const unknown = parsed.header.filter((name) => !fields[name] || fields[name].type === 'unlock');
+    const unknown = parsed.header.filter((name) => !fields[name] || ['unlock', 'readonly'].includes(fields[name].type));
     if (unknown.length) throw new HttpError(400, `unknown columns: ${unknown.join(', ')}`);
 
     const plan = [];

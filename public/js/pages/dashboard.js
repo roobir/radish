@@ -59,5 +59,8 @@ export async function render(main) {
         h('td', { class: 'nowrap' }, kindLabel(f.protocol, f.kind)), h('td', { class: 'muted' }, f.reason))))))
       : h('p', { class: 'empty' }, 'No failures. Every recent request passed.'));
 
-  main.append(pageHead('Dashboard', 'Last 24 hours'), h('div', { class: 'stack' }, status, h('div', { class: 'grid cols-3' }, traffic, reasonList), recent));
+  // Configuration that works but is not safe (e.g. ldap:// without TLS); shown only when present.
+  const warnings = (data.warnings ?? []).length ? h('section', { class: 'panel', role: 'alert' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Security warnings')), h('ul', {}, data.warnings.map((text) => h('li', {}, text)))) : null;
+  main.append(pageHead('Dashboard', 'Last 24 hours'), h('div', { class: 'stack' }, status, warnings, h('div', { class: 'grid cols-3' }, traffic, reasonList), recent));
 }
