@@ -21,8 +21,13 @@ export class HttpError extends Error {
   constructor(status, message, details) { super(message); this.status = status; this.details = details; }
 }
 
+// decodeURIComponent throws on a broken %-escape; a request must never be able to throw here.
+const decodeOrNull = (text) => { try { return decodeURIComponent(text); } catch { return null; } };
+
+// Cookies whose value is not valid %-encoding are dropped, as if the client had not sent them.
 export function parseCookies(header = '') {
-  return Object.fromEntries(header.split(';').map((part) => part.trim().split('=')).filter(([name]) => name).map(([name, ...rest]) => [name, decodeURIComponent(rest.join('='))]));
+  return Object.fromEntries(header.split(';').map((part) => part.trim().split('=')).filter(([name]) => name)
+    .map(([name, ...rest]) => [name, decodeOrNull(rest.join('='))]).filter(([, value]) => value !== null));
 }
 
 function readBody(request) {
@@ -58,16 +63,19 @@ export function createApp({ publicDir, hsts = false, log = console }) {
     if (!file.startsWith(path.resolve(publicDir) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
     const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
     response.writeHead(200, { 'content-type': type, 'cache-control': type.startsWith('text/html') ? 'no-store' : 'no-cache' });
-    fs.createReadStream(file).pipe(response);
+    // A read error must end this response, not reach the process as an unhandled 'error' event.
+    fs.createReadStream(file).on('error', () => response.destroy()).pipe(response);
     return true;
   };
 
   async function handle(request, response) {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.setHeader(name, value);
     if (hsts) response.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains');
-    const url = new URL(request.url, 'http://radish.local');
-    const context = { request, response, url, query: Object.fromEntries(url.searchParams), cookies: parseCookies(request.headers.cookie), params: {} };
+    let url = null;
     try {
+      // Inside the try: an absolute-form request target such as "http://[" makes URL() throw.
+      try { url = new URL(request.url, 'http://radish.local'); } catch { throw new HttpError(400, 'request target is not a valid URL'); }
+      const context = { request, response, url, query: Object.fromEntries(url.searchParams), cookies: parseCookies(request.headers.cookie), params: {} };
       const route = routes.find((r) => r.method === request.method && r.regex.test(url.pathname));
       if (!route) {
         if (request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile(url.pathname, response)) return;
@@ -75,7 +83,11 @@ export function createApp({ publicDir, hsts = false, log = console }) {
         throw new HttpError(404, `no route for ${request.method} ${url.pathname}`);
       }
       const match = route.regex.exec(url.pathname);
-      route.names.forEach((name, i) => { context.params[name] = decodeURIComponent(match[i + 1]); });
+      route.names.forEach((name, i) => {
+        const value = decodeOrNull(match[i + 1]);
+        if (value === null) throw new HttpError(400, 'request path has a broken %-escape');
+        context.params[name] = value;
+      });
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) context.body = await readBody(request);
       let result;
       for (const handler of route.handlers) {
@@ -85,14 +97,22 @@ export function createApp({ publicDir, hsts = false, log = console }) {
       if (response.writableEnded || response.headersSent) return;
       sendJson(response, 200, result ?? { ok: true });
     } catch (error) {
-      const status = error.status ?? 500;
-      if (status >= 500) log.error(`radish: ${request.method} ${url.pathname}: ${error.stack ?? error.message}`);
+      const status = error?.status ?? 500;
+      if (status >= 500) log.error(`radish: ${request.method} ${url?.pathname ?? '(bad URL)'}: ${error?.stack ?? error}`);
       if (!response.headersSent) sendJson(response, status, { error: status >= 500 ? 'internal error, see the server log' : error.message, details: error.details });
       else response.end();
     }
   }
 
-  const server = http.createServer((request, response) => { handle(request, response); });
+  // Last line of defence: the GUI shares its process with RADIUS and TACACS+, so an error that
+  // escapes handle() must end this one response, never the process.
+  const server = http.createServer((request, response) => {
+    handle(request, response).catch((error) => {
+      log.error(`radish: unhandled error for ${request.method} ${request.url}: ${error?.stack ?? error}`);
+      if (!response.headersSent) sendJson(response, 500, { error: 'internal error, see the server log' });
+      else response.destroy();
+    });
+  });
   server.headersTimeout = 20_000;
   server.requestTimeout = 60_000;
   return {

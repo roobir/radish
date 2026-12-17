@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS users (
   nt_hash_enc TEXT, enable_hash TEXT, groups TEXT NOT NULL DEFAULT '[]',
   allow_peap INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1, expires_at TEXT, failed_count INTEGER NOT NULL DEFAULT 0,
-  locked_until TEXT, last_auth_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  locked_until TEXT, last_auth_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  uuid TEXT, email TEXT NOT NULL DEFAULT '', display_name TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE IF NOT EXISTS endpoints (
   id INTEGER PRIMARY KEY, mac TEXT NOT NULL UNIQUE, group_name TEXT NOT NULL DEFAULT '',
@@ -107,10 +108,27 @@ export const MIGRATIONS = [
   ['users', 'failed_count', 'INTEGER NOT NULL DEFAULT 0'],
   ['users', 'locked_until', 'TEXT'],
   ['users', 'last_auth_at', 'TEXT'],
+  ['users', 'uuid', 'TEXT'],
+  ['users', 'email', "TEXT NOT NULL DEFAULT ''"],
+  ['users', 'display_name', "TEXT NOT NULL DEFAULT ''"],
 ];
+
+// A random version 4 UUID in SQL, so the database itself guarantees one on every insert path
+// (GUI, CSV, JSON import, tests, future code). Variant nibble from random() & 3: 8, 9, a or b.
+const NEW_UUID = `lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2)
+  || '-' || substr('89ab', 1 + (random() & 3), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))`;
 
 // Idempotent data fixes run on every start after the column migrations.
 // 0.1.6: NT hashes were stored for every user; keep them only where PEAP-MSCHAPv2 is allowed.
+// 0.1.8: every internal user gets a stable uuid (the future OIDC "sub"): existing users once,
+// new users by trigger, and no statement can change it afterwards.
 export const DATA_FIXES = [
   'UPDATE users SET nt_hash_enc = NULL WHERE allow_peap = 0 AND nt_hash_enc IS NOT NULL',
+  `UPDATE users SET uuid = ${NEW_UUID} WHERE uuid IS NULL`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS users_uuid ON users(uuid)',
+  `CREATE TRIGGER IF NOT EXISTS users_uuid_on_insert AFTER INSERT ON users FOR EACH ROW WHEN NEW.uuid IS NULL
+    BEGIN UPDATE users SET uuid = ${NEW_UUID} WHERE id = NEW.id; END`,
+  `CREATE TRIGGER IF NOT EXISTS users_uuid_never_changes BEFORE UPDATE OF uuid ON users FOR EACH ROW
+    WHEN OLD.uuid IS NOT NULL AND NEW.uuid IS NOT OLD.uuid
+    BEGIN SELECT RAISE(ABORT, 'a user uuid never changes'); END`,
 ];

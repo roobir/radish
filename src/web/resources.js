@@ -33,11 +33,14 @@ export function resourceDefinitions() {
       help: 'Accounts for logins to network devices (RADIUS / TACACS+ / 802.1X). GUI administrators are separate: Administration > Administrators.',
       fields: [
         { name: 'username', type: 'text', label: 'User name', required: true, max: 64, pattern: '^[A-Za-z0-9._@\\\\-]{1,64}$' },
+        { name: 'uuid', type: 'readonly', label: 'User ID', help: 'Stable identifier, set by Radish and never changed, also when the user name changes.' },
         { name: 'password', type: 'password', column: 'password_hash', label: 'Password', min: 8, requiredOnCreate: true },
         { name: 'enable_password', type: 'password', column: 'enable_hash', label: 'Enable password (TACACS+)', min: 8, help: 'Empty = the login password also works for enable' },
         { name: 'groups', type: 'list', label: 'Identity groups', optionsFrom: 'identity_groups' },
         { name: 'allow_peap', type: 'bool', label: 'Allow PEAP-MSCHAPv2 (stores an encrypted NT hash)', default: false },
         { name: 'expires_at', type: 'text', label: 'Expires (YYYY-MM-DD, empty = never)', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' },
+        { name: 'display_name', type: 'text', label: 'Display name', max: 128, pattern: '^[^\\x00-\\x1f]*$' },
+        { name: 'email', type: 'text', label: 'Email', max: 254, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' },
         { name: 'unlock', type: 'unlock', label: 'Clear lockout (after repeated wrong passwords)' },
         ENABLED, DESCRIPTION],
     },
@@ -49,7 +52,7 @@ export function resourceDefinitions() {
     ldap_sources: {
       table: 'ldap_sources', label: 'AD / LDAP sources', singular: 'AD / LDAP source', listColumns: ['name', 'url', 'base_dn', 'enabled'],
       fields: [NAME,
-        { name: 'url', type: 'text', label: 'URL', required: true, pattern: '^ldaps?://[^\\s]+$', help: 'ldaps://dc1.corp.example:636 (ldap:// only in a lab)' },
+        { name: 'url', type: 'text', label: 'URL', required: true, pattern: '^ldaps?://[^\\s]+$', help: 'ldaps://dc1.corp.example:636. ldap:// sends passwords unencrypted: lab only, and the dashboard warns about it.' },
         { name: 'bind_dn', type: 'text', label: 'Service account DN', max: 300 },
         { name: 'bind_password', type: 'secret', column: 'bind_password_enc', label: 'Service account password' },
         { name: 'base_dn', type: 'text', label: 'Search base DN', required: true, max: 300 },

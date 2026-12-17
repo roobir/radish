@@ -29,7 +29,9 @@ export function createSyslogForwarder(log = console) {
 
   function connectStream() {
     const options = { host: settings.host, port: settings.port };
-    const socket = settings.protocol === 'tls' ? tls.connect({ ...options, servername: net.isIP(settings.host) ? undefined : settings.host }) : net.connect(options);
+    // caPem (Settings) replaces the public roots, for a SIEM behind an internal CA.
+    const trust = settings.caPem ? { ca: settings.caPem } : {};
+    const socket = settings.protocol === 'tls' ? tls.connect({ ...options, ...trust, servername: net.isIP(settings.host) ? undefined : settings.host }) : net.connect(options);
     socket.on('error', (error) => { stats.failed += 1; stats.lastError = error.message; socket.destroy(); stream = null; });
     socket.on('close', () => { stream = null; });
     socket.unref();

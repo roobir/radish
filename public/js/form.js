@@ -16,6 +16,10 @@ export function buildForm(definition, item, schema, options = {}) {
     switch (field.type) {
       case 'textarea': input = h('textarea', { id, value: value ?? '', maxlength: field.max }); readers[field.name] = () => input.value; break;
       case 'int': input = h('input', { id, type: 'number', min: field.min, max: field.max, value: value ?? '' }); readers[field.name] = () => Number(input.value); break;
+      case 'readonly': {
+        if (!item?.id) return null; // nothing to show before the server has created it
+        return h('div', {}, label, h('input', { id, value: value ?? '', readonly: true }), help);
+      }
       case 'unlock': {
         if (!item?.locked_until || item.locked_until < new Date().toISOString()) return null;
         input = h('input', { id, type: 'checkbox' });

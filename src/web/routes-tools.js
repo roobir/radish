@@ -4,6 +4,7 @@ import { HttpError } from './http.js';
 import { ATTRIBUTES, OPERATORS } from '../policy/conditions.js';
 import { describeLibrary } from '../templates/index.js';
 import { testSource } from '../ldap/directory.js';
+import { plaintextWarning } from '../ldap/warnings.js';
 import { normalizeMac } from '../policy/identity.js';
 import { authorizeCommand } from '../policy/commands.js';
 
@@ -18,7 +19,8 @@ export function registerTools(app, deps) {
     vendorLabels: Object.fromEntries(describeLibrary().map((t) => [t.key, t.label])),
   }));
 
-  // Dry run through the policy engine: nothing is logged, no device needs to be online.
+  // Dry run through the policy engine: nothing is logged, no lockout counter or rule hit changes,
+  // no device needs to be online.
   app.post('/api/simulate', requireRole('operator'), async ({ body }) => {
     const device = body.deviceId ? devices.findById(Number(body.deviceId)) : null;
     const protocol = body.protocol === 'tacacs' ? 'tacacs' : 'radius';
@@ -33,7 +35,7 @@ export function registerTools(app, deps) {
     const [word = '', ...words] = String(body.command ?? '').trim().split(/\s+/);
     context.tacacs.cmd = word;
     const mode = method === 'mab' ? 'mab' : body.password ? 'password' : 'lookup';
-    const decision = await engine.decide(context, { mode, password: body.password ?? null });
+    const decision = await engine.decide(context, { mode, password: body.password ?? null, dryRun: true });
     if (protocol === 'tacacs' && word && decision.outcome === 'accept') {
       const verdict = authorizeCommand(decision.commandSet, word, words.join(' '));
       decision.steps.push(`Command '${[word, ...words].join(' ')}': ${verdict.permit ? 'PERMIT' : 'DENY'} (${verdict.rule})`);
@@ -45,7 +47,8 @@ export function registerTools(app, deps) {
   app.post('/api/ldap/:id/test', requireRole('admin'), async ({ params, body }) => {
     const row = db.get('SELECT * FROM ldap_sources WHERE id = ?', Number(params.id));
     if (!row) throw new HttpError(404, `LDAP source ${params.id} not found`);
-    return testSource({ ...row, bind_password: box.decrypt(row.bind_password_enc) }, String(body.username ?? ''));
+    const result = await testSource({ ...row, bind_password: box.decrypt(row.bind_password_enc) }, String(body.username ?? ''));
+    return { ...result, warning: plaintextWarning(row) };
   });
 
   app.get('/api/certificates', requireRole('readonly'), () => certificates.describe());

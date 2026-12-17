@@ -34,12 +34,21 @@ class LdapConnection {
     socket.on('close', () => this.failAll(new Error('LDAP connection closed')));
   }
 
+  // Runs in a socket event handler, where a throw would end the whole Radish process (RADIUS
+  // and TACACS+ included). A reply that is not LDAP (wrong port, TLS mismatch, tampering) fails
+  // the pending requests on this connection and closes it instead.
   onData(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    for (let message = asn1.decode(this.buffer); message; message = asn1.decode(this.buffer)) {
-      this.buffer = this.buffer.subarray(message.size);
-      const [idNode, op] = message.children;
-      this.pending.get(asn1.readInteger(idNode))?.onMessage(op);
+    try {
+      this.buffer = Buffer.concat([this.buffer, chunk]);
+      for (let message = asn1.decode(this.buffer); message; message = asn1.decode(this.buffer)) {
+        this.buffer = this.buffer.subarray(message.size);
+        const [idNode, op] = message.children;
+        if (message.tag !== 0x30 || idNode?.tag !== 0x02 || !op) throw new Error('reply is not an LDAP message');
+        this.pending.get(asn1.readInteger(idNode))?.onMessage(op);
+      }
+    } catch (error) {
+      this.failAll(new Error(`LDAP server sent an invalid reply (${error.message}); check the URL, port and ldap:// vs ldaps://`));
+      this.socket.destroy();
     }
   }
 

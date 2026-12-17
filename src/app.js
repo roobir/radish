@@ -22,6 +22,7 @@ import { loadDictionary } from './radius/dictionary.js';
 import { seed } from './seed.js';
 import { createApp } from './web/http.js';
 import { createAuth } from './web/auth.js';
+import { createClientIp } from './web/client-ip.js';
 import { resourceDefinitions } from './web/resources.js';
 import { registerCrud } from './web/crud.js';
 import { registerOps } from './web/routes-ops.js';
@@ -45,7 +46,7 @@ export function createRadish(config, log = console) {
   const logs = createLogStore({ db, forwarders: [syslog.forward] });
   const devices = createDevices({ db, box });
   const identity = createIdentity({ db, box, lockout: () => settings().lockout });
-  const engine = createEngine({ db, identity });
+  const engine = createEngine({ db, identity, timeZone: () => settings().timeZone });
   const sessions = createSessions({ db, devices, logs });
   const certificates = createCertificateStore({ dataDir: config.dataDir });
   const dictionary = loadDictionary(config.freeradius.dictDir);
@@ -58,7 +59,7 @@ export function createRadish(config, log = console) {
   let tacacsAddress = null;
 
   const app = createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log });
-  const auth = createAuth({ db, box, config, audit, log });
+  const auth = createAuth({ db, box, config, audit, clientIp: createClientIp(config.trustedProxies), log });
   const definitions = resourceDefinitions();
   const startedAt = new Date().toISOString();
   app.get('/api/session', (context) => auth.status(context));
@@ -70,7 +71,7 @@ export function createRadish(config, log = console) {
   app.post('/api/logout', auth.requireRole('readonly'), (context) => auth.logout(context));
   const shared = { db, box, requireRole: auth.requireRole, audit, logs, sessions, supervisor, engine, devices, certificates, dictionary, definitions };
   registerCrud(app, shared);
-  registerOps(app, { ...shared, startedAt, tacacsStatus: () => ({ listening: Boolean(tacacsAddress), port: config.tacacsPort }) });
+  registerOps(app, { ...shared, sessionActive: auth.sessionActive, startedAt, tacacsStatus: () => ({ listening: Boolean(tacacsAddress), port: config.tacacsPort }) });
   registerTools(app, shared);
   registerTemplates(app, { ...shared, settings: () => ({ ...settings(), radiusAuthPort: 1812, radiusAcctPort: 1813, tacacsPort: 49 }) });
   registerAdmin(app, { ...shared, onSettingsChanged: (next) => syslog.configure(next.syslog) });

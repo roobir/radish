@@ -16,7 +16,7 @@ on that vendor's hardware.
 | Palo Alto Panorama 11.2 | RADIUS, TACACS+ | docs + e2e test | `PaloAlto-Panorama-Admin-Role` (25461/3) |
 | Check Point Gaia R81.20 / R82 | RADIUS, TACACS+ | docs | `CP-Gaia-User-Role` (2620/229), `CP-Gaia-SuperUser-Access` (2620/230) |
 | Check Point SmartConsole R81.20 / R82 | RADIUS | docs | permission profile on the administrator object |
-| FortiGate FortiOS 7.6.6+ | RADIUS, TACACS+ | docs | `Fortinet-Access-Profile` (12356/6), TACACS+ `admin_prof` |
+| FortiGate FortiOS 7.6.6+ | RADIUS, TACACS+ | docs + field (RADIUS on FortiGate-VM 7.6.9) | `Fortinet-Access-Profile` (12356/6), TACACS+ `admin_prof` |
 | Proxmox VE 8 / 9 | RADIUS (via PAM) | docs | PVE groups `server-admins` (PVEAdmin), `server-readonly` (PVEAuditor) |
 | RHEL 9 / Rocky / Alma | RADIUS | docs + e2e test | Radish policy on `NAS-Identifier` (`sshd` / `sudo`) |
 | Debian 12/13, Ubuntu 22.04/24.04 | RADIUS (+TACACS+ login on 22.04) | docs + e2e test | Radish policy on `NAS-Identifier` (`sshd` / `sudo`) |
@@ -86,6 +86,17 @@ on that vendor's hardware.
   The VDOM must be set before `remote-group`, or FortiOS answers "The remote-group is not in the
   admin's VDOM". On a multi-VDOM unit, configure the admin in `config global` and the user group
   in its VDOM.
+- **Admin type:** "Match all users in a remote server group" (`wildcard enable`). The GUI default,
+  "Match a user on a remote server group" (`wildcard disable`), lets only the one user name in the
+  form sign in; every other Radish user is refused although Radish sends Access-Accept.
+- **Paste in two parts:** FortiOS asks for the signed-in admin's own password while it saves an
+  administrator (seen on 7.6.9, GUI and CLI). Paste the RADIUS server, user group and admin profile
+  first, then the `config system admin` block on its own, and type the password when asked.
+- **The user group is a FortiGate label:** `remote-group` names the FortiGate user group that
+  holds the RADISH server, not a Radish group. Keep it without `config match` entries. Who signs
+  in, and with which profile, is decided by the Radish policy set (admins → `super_admin`,
+  read-only → `radish_readonly`, then a deny rule). Use one wildcard admin: with several on the
+  same server FortiOS gives every user the first in the list.
 - **RADIUS:** `Fortinet-Access-Profile` (12356/6) names the admin profile, and
   `Fortinet-Vdom-Name` (12356/3) names the VDOM when `vdom-override` is enabled.
 - **TACACS+:** `config user tacacs+` with `authen-type pap` and `authorization enable`. The
@@ -96,6 +107,8 @@ on that vendor's hardware.
   - [FortiOS 7.6.6: Remote authentication for administrators](https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/766272/remote-authentication-for-administrators)
   - [FortiOS 7.6.6: TACACS+ VSA attributes](https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/756731/remote-administrators-with-tacacs-vsa-attributes)
   - [FortiOS 7.6.6: RADIUS VSAs](https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/952303/radius-avps-and-vsas)
+  - [FortiOS 7.6.6: Configuring wildcard admin accounts](https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/747268/configuring-wildcard-admin-accounts)
+  - [Fortinet Community: Remote vs Remote and wildcard admin](https://community.fortinet.com/t5/FortiGate/Technical-Tip-Remote-vs-Remote-and-wildcard-admin/ta-p/261074)
 
 ## Linux servers (dnf / apt)
 

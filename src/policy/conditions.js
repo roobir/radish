@@ -15,7 +15,7 @@ export const ATTRIBUTES = [
   ['radius.<Attribute-Name>', 'Any RADIUS request attribute, e.g. radius.Called-Station-Id'],
   ['tacacs.service', 'TACACS+ service argument (shell, ppp, PaloAlto)'], ['tacacs.cmd', 'Command being authorized'],
   ['tacacs.port', 'Terminal (tty/vty)'], ['tacacs.remote_address', 'User client address'],
-  ['time.hour', '0-23 (server local time)'], ['time.weekday', 'mon, tue, ...'],
+  ['time.hour', '0-23 in the Settings time zone (server clock when not set)'], ['time.weekday', 'mon, tue, ... (same time zone)'],
 ].map(([attr, help]) => ({ attr, help }));
 
 export const OPERATORS = ['equals', 'not_equals', 'contains', 'starts_with', 'ends_with', 'matches', 'in', 'not_in', 'in_cidr', 'exists'];

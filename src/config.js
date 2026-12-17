@@ -1,6 +1,7 @@
 // Every environment variable Radish reads, in one place, with its default.
 // The container sets RADISH_* for k3s; `npm run dev` sets a local data dir.
 import path from 'node:path';
+import { parseTrustedProxies } from './web/client-ip.js';
 
 const bool = (value, fallback) => (value === undefined || value === '' ? fallback : /^(1|true|yes|on)$/i.test(value));
 const int = (value, fallback) => (value === undefined || value === '' ? fallback : Number.parseInt(value, 10));
@@ -35,5 +36,7 @@ export function loadConfig(env = process.env) {
     logRetentionDays: int(env.RADISH_LOG_RETENTION_DAYS, 30),
     metricsToken: env.RADISH_METRICS_TOKEN ?? '',
     publicUrl: env.RADISH_PUBLIC_URL ?? '',
+    // Ingress / reverse proxies whose X-Forwarded-For is believed (IPs or CIDRs, comma separated).
+    trustedProxies: parseTrustedProxies(env.RADISH_TRUSTED_PROXIES ?? ''),
   };
 }

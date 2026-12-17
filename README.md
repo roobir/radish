@@ -100,7 +100,8 @@ superadmin. Onboard everyone else from *Administration → Administrators*.
 | Where | *Administration → Administrators* | *Identities → Internal users* |
 | Used for | Signing in to the Radish GUI | Logging in to network devices over RADIUS, TACACS+ or 802.1X |
 | Roles / access | readonly, operator, admin, superadmin | Whatever the matching authorization rule returns (e.g. F5 WAF admin) |
-| Protection | 12+ char passwords, forced change on first sign-in, optional TOTP, sign-in lockout | 8+ char passwords, lockout after N wrong device logins (Settings), optional expiry date |
+| Protection | 12+ char passwords, forced change on first sign-in, optional TOTP (enrolment needs the password), sign-in lockout | 8+ char passwords, lockout after N wrong device logins (Settings), optional expiry date |
+| Identity | User name | User name plus a stable **User ID** (UUID) that Radish sets and never changes, also across renames and export/import |
 
 Most real users should come from AD/LDAP (*Identities → AD / LDAP*); internal users are for
 labs, break-glass and service accounts. Bulk-load users, endpoints, devices or groups with
@@ -121,6 +122,7 @@ labs, break-glass and service accounts. Bulk-load users, endpoints, devices or g
 | `RADISH_SESSION_HOURS` | `8` | GUI session lifetime |
 | `RADISH_LOG_RETENTION_DAYS` | `30` | Default auth-log retention (changeable in Settings) |
 | `RADISH_METRICS_TOKEN` | off | Bearer token for `/metrics` |
+| `RADISH_TRUSTED_PROXIES` | empty | Ingress / reverse-proxy IPs or CIDRs (comma separated) whose `X-Forwarded-For` is believed, so sign-in lockout and audit see the real client address. Empty = the socket address |
 
 ## Test and scan
 
@@ -150,7 +152,7 @@ them; FreeRADIUS itself is tracked by its pinned version in the `Dockerfile`.
 docker run -d --name radish --read-only --tmpfs /tmp \
   -e RADISH_SECRET_KEY="$(openssl rand -hex 32)" -e RADISH_SECURE_COOKIES=false \
   -p 8080:8080 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.1.7
+  -v radish-data:/data ghcr.io/roobir/radish:0.1.8
 docker logs radish | grep "setup token"      # one-time token for the first sign-in
 ```
 
@@ -168,11 +170,14 @@ Example manifests are in `deploy/k8s`: create the `radish-secrets` Secret as des
 `service.yaml` (`radish-aaa`). Devices are identified by their source IP, so the load balancer
 must keep it (`externalTrafficPolicy: Local`; with kube-vip enable `svc_election`). Enter that
 address under *Settings → Radish address for devices* so generated device configurations use it.
+Set `RADISH_TRUSTED_PROXIES` to the ingress controller's address range so GUI sign-in lockout and the
+audit trail record the browser's address, not the ingress pod's.
 
 ## Enterprise adoption
 
 See [docs/enterprise-f5-waf.md](docs/enterprise-f5-waf.md): start with `RADISH_SEED=f5-waf`, add the AD source and
-the F5 devices, paste the generated tmsh, and nothing else changes.
+the F5 devices, paste the generated tmsh, and nothing else changes. What changed in a release and how to
+upgrade: [docs/release-0.1.8.md](docs/release-0.1.8.md).
 
 ## License
 

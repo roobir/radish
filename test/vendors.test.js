@@ -3,7 +3,8 @@
 // FreeRADIUS Panorama login (PAP accepted with the Panorama role, CHAP refused and explained).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snippetFor } from '../src/templates/index.js';
+import { snippetFor, snippetTemplate, describeLibrary } from '../src/templates/index.js';
+import { blockPart } from '../public/js/blocks.js';
 import { validateResource } from '../src/web/validate.js';
 import { resourceDefinitions } from '../src/web/resources.js';
 import { createSecretBox } from '../src/lib/secrets.js';
@@ -47,6 +48,23 @@ test('FortiGate wildcard admins set the VDOM before the remote group', () => {
   }
   assert.match(snippet.radius, /set secret "S3cret-value"/);
   assert.match(snippet.tacacs, /set authen-type pap\n\s+set authorization enable/);
+});
+
+// Field report from FortiGate-VM 7.6.9: FortiOS asks for the admin's own password while it saves
+// an administrator, so the admin block is pasted on its own, and the GUI default admin type
+// ("Match a user on a remote server group") lets only one user in.
+test('FortiGate guide pastes the admin block separately and names the right admin type', () => {
+  const guide = describeLibrary().find((type) => type.key === 'fortinet-fortigate').guide;
+  const block = snippetTemplate('fortinet-fortigate').radius;
+  const parts = guide.steps.filter((step) => step.code === 'radius').map((step) => blockPart(block, step));
+  assert.equal(parts.length, 2);
+  assert.ok(!parts[0].includes('config system admin') && parts[0].includes('config user radius') && parts[0].includes('config system accprofile'));
+  assert.ok(parts[1].startsWith('config system admin') && parts[1].includes('set wildcard enable'));
+  assert.equal(lines(parts.join('\n')).join('\n'), lines(block).join('\n'), 'the two steps together are the whole block');
+  assert.match(guide.steps.map((step) => step.text).join(' '), /Match all users in a remote server group/);
+  assert.ok(guide.gotchas.some((text) => /Match a user on a remote server group.*only the one user name/.test(text)));
+  assert.equal(blockPart('edited block without the marker', { until: 'config system admin' }), 'edited block without the marker', 'an edited block is shown whole');
+  assert.equal(blockPart('edited block without the marker', { from: 'config system admin' }), '');
 });
 
 test('NT hashes are stored only while PEAP-MSCHAPv2 is allowed', () => {

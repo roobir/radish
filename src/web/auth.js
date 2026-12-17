@@ -12,7 +12,7 @@ const rank = (role) => ROLES.indexOf(role);
 const LOCK_AFTER = 5;
 const LOCK_MS = 5 * 60_000;
 
-export function createAuth({ db, box, config, audit, log = console }) {
+export function createAuth({ db, box, config, audit, clientIp = (request) => request.socket.remoteAddress ?? '', log = console }) {
   const cookieName = config.secureCookies ? '__Host-radish' : 'radish';
   const setupToken = config.setupToken || randomToken(18);
   const failures = new Map();
@@ -58,15 +58,21 @@ export function createAuth({ db, box, config, audit, log = console }) {
     const expires = new Date(Date.now() + config.sessionHours * 3_600_000).toISOString();
     db.run('DELETE FROM web_sessions WHERE expires_at < ?', now());
     db.run('INSERT INTO web_sessions (token_hash, admin_id, csrf, created_at, expires_at, client_ip) VALUES (?, ?, ?, ?, ?, ?)',
-      sha256(token), admin.id, csrf, now(), expires, context.request.socket.remoteAddress ?? '');
+      sha256(token), admin.id, csrf, now(), expires, clientIp(context.request));
     db.run('UPDATE admins SET last_login_at = ? WHERE id = ?', now(), admin.id);
     context.response.setHeader('set-cookie', cookie(token, config.sessionHours * 3600));
     return csrf;
   }
 
+  // Sign-in and setup carry no CSRF token yet, so they get the origin check alone: another site
+  // must not be able to sign a browser into Radish (login CSRF).
+  const refuseCrossOrigin = (context) => { if (!sameOrigin(context)) throw new HttpError(403, 'cross-origin request refused'); };
+
   function login(context) {
+    refuseCrossOrigin(context);
     const { username = '', password = '', code = '' } = context.body;
-    const key = `${context.request.socket.remoteAddress}|${String(username).toLowerCase()}`;
+    const ip = clientIp(context.request);
+    const key = `${ip}|${String(username).toLowerCase()}`;
     // Forget expired entries so a scan of many user names cannot grow the map without bound.
     if (failures.size > 1000) for (const [k, v] of failures) if (v.until <= Date.now()) failures.delete(k);
     const entry = failures.get(key);
@@ -77,16 +83,17 @@ export function createAuth({ db, box, config, audit, log = console }) {
     const totpOk = !admin?.totp_secret_enc || verifyTotp(box.decrypt(admin.totp_secret_enc), code);
     if (!passwordOk || !totpOk) {
       failures.set(key, { count: (entry?.count ?? 0) + 1, until: Date.now() + LOCK_MS });
-      audit.record(String(username).slice(0, 64), 'login failed', 'admin', username, context.request.socket.remoteAddress);
+      audit.record(String(username).slice(0, 64), 'login failed', 'admin', username, ip);
       throw new HttpError(401, 'wrong user name, password or code');
     }
     failures.delete(key);
-    audit.record(admin.username, 'login', 'admin', admin.username, context.request.socket.remoteAddress);
+    audit.record(admin.username, 'login', 'admin', admin.username, ip);
     const csrf = startSession(context, admin);
     return { ok: true, csrf, admin: { username: admin.username, role: admin.role, mustChange: Boolean(admin.must_change_password) } };
   }
 
   function setup(context) {
+    refuseCrossOrigin(context);
     if (!needsSetup()) throw new HttpError(409, 'Radish is already set up');
     const { token = '', username = '', password = '' } = context.body;
     if (!safeEqual(String(token).trim(), setupToken)) throw new HttpError(403, 'wrong setup token (see the Radish log or RADISH_SETUP_TOKEN)');
@@ -110,5 +117,12 @@ export function createAuth({ db, box, config, audit, log = console }) {
     return { needsSetup: needsSetup(), authenticated: Boolean(session), admin: session?.admin ?? null, csrf: session?.csrf ?? null };
   }
 
-  return { requireRole, login, setup, logout, status };
+  // Long-lived responses (the live log stream) re-check that their session still exists, has not
+  // expired and belongs to an enabled administrator.
+  function sessionActive(tokenHash) {
+    return Boolean(db.get(`SELECT 1 AS one FROM web_sessions s JOIN admins a ON a.id = s.admin_id
+      WHERE s.token_hash = ? AND s.expires_at >= ? AND a.disabled = 0`, tokenHash, now()));
+  }
+
+  return { requireRole, login, setup, logout, status, sessionActive };
 }
