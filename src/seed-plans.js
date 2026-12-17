@@ -25,7 +25,7 @@ const PANORAMA = {
   name: 'Panorama Admin', when: admin('paloalto-panorama'), description: 'Panorama logins',
   rules: [
     { name: 'NetSec admins', group: 'netsec-admins', radius: 'Panorama Superuser', shell: 'Panorama TACACS Superuser' },
-    { name: 'Read-only', group: 'netsec-readonly', radius: 'Panorama Superreader (read-only)' },
+    { name: 'Read-only', group: 'netsec-readonly', radius: 'Panorama Superreader (read-only)', shell: 'Panorama TACACS Superreader' },
   ],
 };
 const CHECK_POINT = {
@@ -36,21 +36,26 @@ const CHECK_POINT = {
   ],
 };
 const SERVERS = {
-  name: 'Servers & hypervisors', when: admin('linux, linux-rhel, proxmox-ve'), description: 'SSH to Linux servers and Proxmox GUI logins (accounts and sudo stay local)',
-  rules: [{ name: 'Server admins', group: 'server-admins', radius: 'Linux login (accept)', shell: 'Linux login (accept)' }, { name: 'NetSec admins', group: 'netsec-admins', radius: 'Linux login (accept)', shell: 'Linux login (accept)' }],
+  name: 'Servers & hypervisors', when: admin('linux, linux-rhel, proxmox-ve'), description: 'Linux SSH + sudo and Proxmox GUI logins: admins and read-only (Device types › Linux / Proxmox VE)',
+  rules: [
+    { name: 'Proxmox admins', when: [['identity.groups', 'equals', 'server-admins'], ['device.vendor', 'equals', 'proxmox-ve']], radius: 'Proxmox admin (PVEAdmin)' },
+    { name: 'Proxmox read-only', when: [['identity.groups', 'equals', 'server-readonly'], ['device.vendor', 'equals', 'proxmox-ve']], radius: 'Proxmox read-only (PVEAuditor)' },
+    { name: 'Linux admins', group: 'server-admins', radius: 'Linux admin (SSH + sudo)', shell: 'Linux login (accept)' },
+    { name: 'Linux read-only (SSH only)', group: 'server-readonly', also: [['radius.NAS-Identifier', 'equals', 'sshd']], radius: 'Linux read-only (SSH, no sudo)' },
+    { name: 'NetSec admins', group: 'netsec-admins', radius: 'Linux admin (SSH + sudo)', shell: 'Linux login (accept)' }],
 };
 
 export const SEED_PLANS = {
   lab: {
     allProfiles: true,
     groups: [['netsec-admins', 'user', 'Full administrators on every device'], ['waf-admins', 'user', 'F5 WAF / ASM administrators'],
-      ['netsec-readonly', 'user', 'Read-only operators'], ['server-admins', 'user', 'Linux and Proxmox administrators'],
+      ['netsec-readonly', 'user', 'Read-only operators'], ['server-admins', 'user', 'Linux and Proxmox administrators'], ['server-readonly', 'user', 'Linux and Proxmox read-only'],
       ['corp-users', 'user', '802.1X corporate users'], ['printers', 'endpoint', 'MAB printers and IoT']],
     sets: [F5(), PALO_ALTO, PANORAMA, CHECK_POINT,
       { name: 'Firewalls (FortiGate, OPNsense)', when: admin('fortinet-fortigate, opnsense'), description: 'FortiGate and OPNsense administrator logins',
-        rules: [{ name: 'NetSec admins', group: 'netsec-admins', when: [['identity.groups', 'equals', 'netsec-admins'], ['device.vendor', 'equals', 'fortinet-fortigate']], radius: 'FortiGate super_admin' },
+        rules: [{ name: 'NetSec admins', group: 'netsec-admins', when: [['identity.groups', 'equals', 'netsec-admins'], ['device.vendor', 'equals', 'fortinet-fortigate']], radius: 'FortiGate super_admin', shell: 'FortiGate TACACS super_admin' },
           { name: 'NetSec admins (OPNsense)', when: [['identity.groups', 'equals', 'netsec-admins'], ['device.vendor', 'equals', 'opnsense']], radius: 'OPNsense admins (Class CN=admins)' },
-          { name: 'Read-only (FortiGate)', when: [['identity.groups', 'equals', 'netsec-readonly'], ['device.vendor', 'equals', 'fortinet-fortigate']], radius: 'FortiGate read-only (radish_readonly)' }] },
+          { name: 'Read-only (FortiGate)', when: [['identity.groups', 'equals', 'netsec-readonly'], ['device.vendor', 'equals', 'fortinet-fortigate']], radius: 'FortiGate read-only (radish_readonly)', shell: 'FortiGate TACACS read-only (radish_readonly)' }] },
       SERVERS,
       { name: 'Network Devices (Cisco, Juniper, Arista)', when: [['request.service', 'equals', 'device-admin']], description: 'Routers, switches and any other device administration',
         rules: [{ name: 'NetSec admins', group: 'netsec-admins', radius: 'Cisco IOS Admin (priv 15)', shell: 'Cisco IOS Admin (priv 15)', commands: 'Permit all commands' },
@@ -61,7 +66,7 @@ export const SEED_PLANS = {
   },
   enterprise: {
     groups: [['waf-admins', 'user', 'F5 Advanced WAF / ASM policy administrators'], ['netsec-admins', 'user', 'Network security administrators'],
-      ['netsec-readonly', 'user', 'Read-only network security operators'], ['server-admins', 'user', 'RHEL and Proxmox administrators']],
+      ['netsec-readonly', 'user', 'Read-only network security operators'], ['server-admins', 'user', 'RHEL and Proxmox administrators'], ['server-readonly', 'user', 'RHEL and Proxmox read-only']],
     sets: [F5(), PALO_ALTO, PANORAMA, CHECK_POINT, SERVERS, DEFAULT_SET],
   },
   'f5-waf': {

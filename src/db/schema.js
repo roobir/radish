@@ -108,3 +108,9 @@ export const MIGRATIONS = [
   ['users', 'locked_until', 'TEXT'],
   ['users', 'last_auth_at', 'TEXT'],
 ];
+
+// Idempotent data fixes run on every start after the column migrations.
+// 0.1.6: NT hashes were stored for every user; keep them only where PEAP-MSCHAPv2 is allowed.
+export const DATA_FIXES = [
+  'UPDATE users SET nt_hash_enc = NULL WHERE allow_peap = 0 AND nt_hash_enc IS NOT NULL',
+];

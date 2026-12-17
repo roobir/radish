@@ -9,6 +9,9 @@ import { hashPassword } from '../lib/passwords.js';
 import { ntHash } from '../lib/md4.js';
 
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9:_.-]{0,63}$/;
+const truthy = (value) => value === true || value === 1 || value === 'true';
+const hasNewPassword = (input) => typeof input.password === 'string' && input.password !== '';
+const peapAllowed = (input, existing) => (Object.hasOwn(input, 'allow_peap') ? truthy(input.allow_peap) : Boolean(existing?.allow_peap));
 
 function checkAttributes(rows, field, dictionary) {
   const errors = [];
@@ -48,7 +51,11 @@ export function validateResource(definition, input, { existing = null, box, dict
         else values[field.name] = number;
         break;
       }
-      case 'bool': values[field.name] = value === true || value === 1 || value === 'true' ? 1 : 0; break;
+      case 'bool':
+        values[field.name] = truthy(value) ? 1 : 0;
+        if (field.name === 'allow_peap' && !values.allow_peap) values.nt_hash_enc = null;
+        if (field.name === 'allow_peap' && values.allow_peap && !hasNewPassword(input) && !existing?.nt_hash_enc) errors.push(`${label}: set the password again so Radish can keep the NT hash PEAP needs`);
+        break;
       case 'enum':
         if (!field.options.includes(value)) errors.push(`${label}: one of ${field.options.join(', ')}`);
         else values[field.name] = value;
@@ -73,7 +80,8 @@ export function validateResource(definition, input, { existing = null, box, dict
         if (String(value).length < field.min) errors.push(`${label}: at least ${field.min} characters`);
         else {
           values[field.column] = hashPassword(String(value));
-          if (field.name === 'password') Object.assign(values, { nt_hash_enc: box.encrypt(ntHash(String(value))), failed_count: 0, locked_until: null });
+          // The NT hash is reversible-equivalent, so it is kept only while PEAP-MSCHAPv2 is allowed.
+          if (field.name === 'password') Object.assign(values, { nt_hash_enc: peapAllowed(input, existing) ? box.encrypt(ntHash(String(value))) : null, failed_count: 0, locked_until: null });
         }
         break;
       case 'unlock':

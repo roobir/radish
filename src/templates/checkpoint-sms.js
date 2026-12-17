@@ -12,7 +12,7 @@ export default {
   shellProfiles: [],
   commandSets: [],
   snippet: ({ server, authPort, secret }) => ({
-    radius: `SmartConsole (R81.x), objects and settings to create:
+    radius: `SmartConsole (R81.20 / R82), objects and settings to create:
 1. New Host: name radish, IPv4 ${server}
 2. New RADIUS Server: name RADISH-RADIUS, host radish, service NEW-RADIUS (UDP ${authPort}),
    shared secret ${secret}, version RADIUS Ver. 2.0, protocol PAP, priority 1
@@ -24,7 +24,7 @@ export default {
   }),
   guide: {
     summary: 'SmartConsole administrators authenticate with their Radish or AD password; SmartConsole still decides what they may do through the administrator object\'s permission profile.',
-    prerequisites: ['R81.x Security Management Server, SmartConsole with administrator rights.', 'Radish reachable from the SMS (UDP 1812).'],
+    prerequisites: ['R81.20 or R82 Security Management Server, SmartConsole with administrator rights.', 'Radish reachable from the SMS (UDP 1812).'],
     steps: [
       { title: 'Add the SMS in Radish', text: 'Network devices → New, device type Check Point Management (SmartConsole), address = the SMS IP (the source of its RADIUS requests).' },
       { title: 'Allow the administrators', text: 'Add a policy set for device.vendor = checkpoint-sms with a rule per group returning "SmartConsole admin (accept)"; everyone else hits Default and is denied.' },

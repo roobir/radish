@@ -9,7 +9,8 @@ export const GROUP_DESCRIPTIONS = {
   'netsec-admins': ['user', 'Full administrators on network security devices'],
   'netsec-readonly': ['user', 'Read-only operators'],
   'waf-admins': ['user', 'F5 Advanced WAF / ASM policy administrators'],
-  'server-admins': ['user', 'Linux and Proxmox administrators'],
+  'server-admins': ['user', 'Linux and Proxmox administrators (sudo, PVEAdmin)'],
+  'server-readonly': ['user', 'Linux and Proxmox read-only (SSH without sudo, PVEAuditor)'],
   'labber-admins': ['user', 'labber-pve admins: settings, templates, user roles'],
   'labber-operators': ['user', 'labber-pve operators: build and run labs'],
   'labber-readonly': ['user', 'labber-pve read-only: view labs, open consoles'],
@@ -18,6 +19,13 @@ export const GROUP_DESCRIPTIONS = {
 };
 
 const rule = (name, group, radius, shell, commands) => ({ name, group, radius, shell, commands });
+// Linux: admins pass SSH and sudo; read-only users only match for SSH (pam_radius sends the PAM
+// service as NAS-Identifier), so their sudo falls to Default and is refused. `also` adds
+// conditions to the group match (seed.js).
+const LINUX_RULES = [
+  rule('Admins', 'server-admins', 'Linux admin (SSH + sudo)', 'Linux login (accept)'),
+  { ...rule('Read-only', 'server-readonly', 'Linux read-only (SSH, no sudo)'), also: [['radius.NAS-Identifier', 'equals', 'sshd']] },
+];
 
 export const POLICIES = {
   'f5-bigip': { name: 'F5 Device Admin', rules: [
@@ -29,15 +37,15 @@ export const POLICIES = {
     rule('Read-only', 'netsec-readonly', 'PAN-OS Superreader (read-only)', 'PAN-OS TACACS Superreader')] },
   'paloalto-panorama': { name: 'Panorama Admin', rules: [
     rule('NetSec admins', 'netsec-admins', 'Panorama Superuser', 'Panorama TACACS Superuser'),
-    rule('Read-only', 'netsec-readonly', 'Panorama Superreader (read-only)')] },
+    rule('Read-only', 'netsec-readonly', 'Panorama Superreader (read-only)', 'Panorama TACACS Superreader')] },
   'checkpoint-gaia': { name: 'Check Point Gaia Admin', rules: [
     rule('NetSec admins', 'netsec-admins', 'Gaia Admin (adminRole, expert)', 'Gaia TACACS Admin (TACP-15)'),
     rule('Read-only', 'netsec-readonly', 'Gaia Monitor (monitorRole)', 'Gaia TACACS Monitor (TACP-0)')] },
   'checkpoint-sms': { name: 'Check Point SmartConsole Admin', rules: [
     rule('NetSec admins', 'netsec-admins', 'SmartConsole admin (accept)')] },
   'fortinet-fortigate': { name: 'FortiGate Admin', rules: [
-    rule('NetSec admins', 'netsec-admins', 'FortiGate super_admin'),
-    rule('Read-only', 'netsec-readonly', 'FortiGate read-only (radish_readonly)')] },
+    rule('NetSec admins', 'netsec-admins', 'FortiGate super_admin', 'FortiGate TACACS super_admin'),
+    rule('Read-only', 'netsec-readonly', 'FortiGate read-only (radish_readonly)', 'FortiGate TACACS read-only (radish_readonly)')] },
   opnsense: { name: 'OPNsense Admin', rules: [
     rule('NetSec admins', 'netsec-admins', 'OPNsense admins (Class CN=admins)'),
     rule('Read-only', 'netsec-readonly', 'OPNsense read-only (Class CN=radish-readonly)')] },
@@ -56,16 +64,14 @@ export const POLICIES = {
   'arista-eos': { name: 'Arista EOS Admin', rules: [
     rule('NetSec admins', 'netsec-admins', 'Arista Admin (priv 15)', 'Arista Admin (priv 15)')] },
   'proxmox-ve': { name: 'Proxmox VE logins', rules: [
-    rule('Server admins', 'server-admins', 'Proxmox login (accept)'),
-    rule('NetSec admins', 'netsec-admins', 'Proxmox login (accept)')] },
+    rule('Admins', 'server-admins', 'Proxmox admin (PVEAdmin)'),
+    rule('Read-only', 'server-readonly', 'Proxmox read-only (PVEAuditor)')] },
   'labber-pve': { name: 'labber-pve sign-in', rules: [
     rule('Admins', 'labber-admins', 'labber-pve admin (Class labber-admin)'),
     rule('Operators', 'labber-operators', 'labber-pve operator (Class labber-operator)'),
     rule('Read-only', 'labber-readonly', 'labber-pve read-only (Class labber-readonly)')] },
-  'linux-rhel': { name: 'RHEL server logins', rules: [
-    rule('Server admins', 'server-admins', 'Linux login (accept)', 'Linux login (accept)')] },
-  linux: { name: 'Debian / Ubuntu server logins', rules: [
-    rule('Server admins', 'server-admins', 'Linux login (accept)', 'Linux login (accept)')] },
+  'linux-rhel': { name: 'RHEL server logins', rules: LINUX_RULES },
+  linux: { name: 'Debian / Ubuntu server logins', rules: LINUX_RULES },
   'network-access': { name: 'Network Access', service: 'network-access', rules: [
     { name: 'Printers (MAB)', when: [['endpoint.group', 'equals', 'printers']], radius: 'VLAN 99 (quarantine)' },
     rule('Corporate users', 'corp-users', 'VLAN 10 (corporate)')] },

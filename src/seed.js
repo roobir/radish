@@ -57,7 +57,7 @@ export function addPlan(db, mode) {
         set.name, positionOf(set, index), when(set.when), json(['internal']), set.unknownEndpoint ?? 'reject', set.description, t, t).lastInsertRowid);
       [...set.rules, { name: 'Default', ...DENY }].forEach((rule, position) => db.run(
         'INSERT INTO policy_rules (policy_set_id, name, position, conditions, radius_profile_id, shell_profile_id, command_set_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        setId, rule.name, rule.name === 'Default' ? 1000 : (position + 1) * 10, when(rule.when ?? (rule.group ? [['identity.groups', 'equals', rule.group]] : [])),
+        setId, rule.name, rule.name === 'Default' ? 1000 : (position + 1) * 10, when(rule.when ?? (rule.group ? [['identity.groups', 'equals', rule.group], ...(rule.also ?? [])] : [])),
         ids.radius[rule.radius] ?? null, ids.shell[rule.shell] ?? null, ids.commands[rule.commands] ?? null, t, t));
     });
   }
