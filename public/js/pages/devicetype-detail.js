@@ -7,9 +7,7 @@ import { h, clear, pageHead, badge, fail, toast } from '../dom.js';
 import { editItem, cellValue } from '../crud.js';
 import { icon } from '../icons.js';
 import { policyView } from './devicetype-policy.js';
-
-const fillPreview = (text, s) => String(text).replaceAll('{{server}}', s.serverAddress || '<radish-address>').replaceAll('{{authPort}}', '1812')
-  .replaceAll('{{acctPort}}', '1813').replaceAll('{{tacacsPort}}', '49').replaceAll('{{secret}}', '<radius-shared-secret>').replaceAll('{{tacacsKey}}', '<tacacs-key>');
+import { fillGuide, guideForm, snippetBlock } from './guide-fill.js';
 
 const list = (items) => h('ul', {}, (items ?? []).map((text) => h('li', {}, text)));
 
@@ -21,13 +19,20 @@ export async function renderDetail(main, ctx, key) {
   const tabs = h('div', { class: 'tabs', role: 'tablist' });
   const reload = () => renderDetail(clear(main), ctx, key);
 
-  const guide = () => h('div', { class: 'guide' },
-    h('ol', { class: 'walk' }, (type.guide?.steps ?? []).map((step) => h('li', {}, h('h2', {}, step.title), h('p', {}, step.text),
-      step.code && config()[step.code] ? h('pre', { class: 'snippet' }, fillPreview(config()[step.code], settings)) : null))),
-    h('aside', {},
+  // Steps with their paste blocks; the form above refills the blocks as the person types.
+  const guide = () => {
+    const steps = h('ol', { class: 'walk' });
+    const drawSteps = () => steps.replaceChildren(...(type.guide?.steps ?? []).map((step) => h('li', {}, h('h2', {}, step.title), h('p', {}, step.text),
+      step.code && config()[step.code] ? snippetBlock(fillGuide(config()[step.code], settings)) : null)));
+    drawSteps();
+    const usesTacacs = (type.guide?.steps ?? []).some((step) => step.code === 'tacacs' && config().tacacs.includes('{{tacacsKey}}'));
+    const usesBlocks = (type.guide?.steps ?? []).some((step) => step.code && config()[step.code]);
+    return h('div', { class: 'guide' }, h('div', {}, usesBlocks ? guideForm(settings, { tacacs: usesTacacs, onChange: drawSteps }) : null, steps), aside());
+  };
+  const aside = () => h('aside', {},
       h('div', { class: 'panel' }, h('h3', {}, 'Before you start'), list(type.guide?.prerequisites)),
       h('div', { class: 'panel' }, h('h3', {}, 'Check it works'), list(type.guide?.verify)),
-      type.guide?.gotchas?.length ? h('div', { class: 'panel' }, h('h3', {}, 'Watch out for'), list(type.guide.gotchas)) : null));
+      type.guide?.gotchas?.length ? h('div', { class: 'panel' }, h('h3', {}, 'Watch out for'), list(type.guide.gotchas)) : null);
 
   const roles = () => {
     const rows = [...type.radiusProfiles.map((p) => ({ ...p, kind: 'RADIUS', resource: 'radius_profiles' })), ...type.shellProfiles.map((p) => ({ ...p, kind: 'TACACS+', resource: 'shell_profiles' }))];

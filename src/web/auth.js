@@ -67,6 +67,8 @@ export function createAuth({ db, box, config, audit, log = console }) {
   function login(context) {
     const { username = '', password = '', code = '' } = context.body;
     const key = `${context.request.socket.remoteAddress}|${String(username).toLowerCase()}`;
+    // Forget expired entries so a scan of many user names cannot grow the map without bound.
+    if (failures.size > 1000) for (const [k, v] of failures) if (v.until <= Date.now()) failures.delete(k);
     const entry = failures.get(key);
     if (entry && entry.count >= LOCK_AFTER && entry.until > Date.now()) throw new HttpError(429, 'too many failed sign-ins, wait 5 minutes');
     const admin = db.get('SELECT * FROM admins WHERE username = ?', String(username));

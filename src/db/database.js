@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA, MIGRATIONS } from './schema.js';
+import { SCHEMA, MIGRATIONS, DATA_FIXES } from './schema.js';
 
 export function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -14,12 +14,14 @@ export function openDatabase(file) {
   return wrap(db);
 }
 
-// Adds columns introduced after a database was created (names come from schema.js only).
+// Adds columns introduced after a database was created (names come from schema.js only), then
+// applies the idempotent data fixes.
 export function migrate(db) {
   for (const [table, column, definition] of MIGRATIONS) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
     if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
+  for (const sql of DATA_FIXES) db.exec(sql);
 }
 
 function wrap(db) {

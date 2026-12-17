@@ -68,7 +68,7 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
         const setId = idOf('policy_sets', rule.policy_set);
         if (!setId) throw new HttpError(400, `rule '${rule.name}' refers to unknown policy set '${rule.policy_set}'`);
         db.run('INSERT INTO policy_rules (policy_set_id, name, position, enabled, conditions, radius_profile_id, shell_profile_id, command_set_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          setId, rule.name, rule.position ?? 100, rule.enabled ? 1 : 0, JSON.stringify(rule.conditions ?? { match: 'all', items: [] }),
+          setId, rule.name, rule.position ?? 100, rule.enabled === undefined || rule.enabled ? 1 : 0, JSON.stringify(rule.conditions ?? { match: 'all', items: [] }),
           idOf('radius_profiles', rule.radius_profile), idOf('shell_profiles', rule.shell_profile), idOf('command_sets', rule.command_set), rule.description ?? '', t, t);
         counts.policy_rules = (counts.policy_rules ?? 0) + 1;
       }
