@@ -6,13 +6,13 @@ import { HttpError } from './http.js';
 import { validateResource } from './validate.js';
 import { now } from '../db/database.js';
 
-const JSON_TYPES = new Set(['list', 'conditions', 'attributes', 'command-rules']);
+const JSON_TYPES = new Set(['list', 'conditions', 'attributes', 'command-rules', 'urls']);
 
 export function serialize(definition, row) {
   const out = { id: row.id };
   for (const field of definition.fields) {
     if (field.type === 'password' || field.type === 'unlock') continue;
-    if (field.type === 'secret') { out[`${field.name}_set`] = Boolean(row[field.column]); continue; }
+    if (field.type === 'secret' || field.type === 'secret-status') { out[`${field.name}_set`] = Boolean(row[field.column]); continue; }
     const value = row[field.name];
     out[field.name] = JSON_TYPES.has(field.type) && typeof value === 'string' ? JSON.parse(value) : field.type === 'bool' ? Boolean(value) : value;
   }

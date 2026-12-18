@@ -17,7 +17,7 @@ export async function lookupUser(source, username, password = null) {
     if (source.bind_dn) await service.bind(source.bind_dn, source.bind_password);
     const filter = source.user_filter.replaceAll('{username}', escapeFilterValue(username));
     const groupAttribute = source.group_attribute || 'memberOf';
-    const entries = await service.search({ base: source.base_dn, filter, attributes: [groupAttribute, 'cn'], sizeLimit: 2 });
+    const entries = await service.search({ base: source.base_dn, filter, attributes: [groupAttribute, 'cn', 'mail', 'displayName'], sizeLimit: 2 });
     if (entries.length === 0) return { found: false, groups: [], passwordOk: null };
     if (entries.length > 1) return { found: false, groups: [], passwordOk: null, error: `filter ${filter} matched more than one entry` };
     const [entry] = entries;
@@ -26,7 +26,9 @@ export async function lookupUser(source, username, password = null) {
       const nested = await service.search({ base: source.base_dn, filter: `(member:${IN_CHAIN}:=${escapeFilterValue(entry.dn)})`, attributes: ['cn'], sizeLimit: 500 });
       groupDns = [...new Set([...groupDns, ...nested.map((group) => group.dn)])];
     }
-    const result = { found: true, dn: entry.dn, groups: groupDns.map(cnOf), groupDns, passwordOk: null };
+    // mail and displayName feed the OIDC email and name claims; absent attributes stay empty.
+    const first = (attribute) => String(entry.attributes[attribute.toLowerCase()]?.[0] ?? '');
+    const result = { found: true, dn: entry.dn, groups: groupDns.map(cnOf), groupDns, email: first('mail'), displayName: first('displayName'), passwordOk: null };
     if (password !== null) result.passwordOk = await verifyBind(settings, entry.dn, password);
     return result;
   } finally {

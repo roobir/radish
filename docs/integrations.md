@@ -20,6 +20,8 @@ on that vendor's hardware.
 | Proxmox VE 8 / 9 | RADIUS (via PAM) | docs | PVE groups `server-admins` (PVEAdmin), `server-readonly` (PVEAuditor) |
 | RHEL 9 / Rocky / Alma | RADIUS | docs + e2e test | Radish policy on `NAS-Identifier` (`sshd` / `sudo`) |
 | Debian 12/13, Ubuntu 22.04/24.04 | RADIUS (+TACACS+ login on 22.04) | docs + e2e test | Radish policy on `NAS-Identifier` (`sshd` / `sudo`) |
+| Jenkins (OpenID Connect Authentication plugin 4.737) | OIDC | docs + plugin source | `roles` claim as Jenkins groups, Role-based Authorization Strategy |
+| Forgejo 15 LTS / 17.0.4 | OIDC | docs + source | `roles` claim as the group claim: `--admin-group`, `--restricted-group` |
 
 ## Rules that apply to every device
 
@@ -141,6 +143,108 @@ on that vendor's hardware.
   - [Ubuntu: libpam-tacplus](https://packages.ubuntu.com/search?keywords=libpam-tacplus)
   - [Upstream pam_radius (USAGE, Changelog)](https://github.com/FreeRADIUS/pam_radius)
 
+## Applications over OpenID Connect
+
+What every application gets from Radish is in [oidc.md](oidc.md). The facts below come from the
+current vendor docs and, where the docs say nothing, from the vendor's source. All of it was
+checked in December 2026.
+
+### Jenkins (oic-auth 4.737, Jenkins 2.539+)
+
+- **The plugin** is "OpenID Connect Authentication" (`oic-auth`). The latest release, 4.737, needs
+  Jenkins 2.539. Earlier versions had advisories about missing audience and issuer checks and
+  session fixation, so use the current one.
+- **URLs on the Jenkins side:**
+  - Redirect URI: `<jenkins-url>/securityRealm/finishLogin`.
+  - Post-logout target: `<jenkins-url>/OicLogout`.
+  - Register both exactly in *Applications (OIDC)*.
+- **PKCE is off unless the `pkce` property is set**, and then it uses S256 (`properties/Pkce.java`).
+  Radish requires PKCE by default, so the guide's YAML sets it.
+- **Refresh, or Jenkins signs people out.** When the access token expires, Jenkins refreshes only if
+  the provider lists `refresh_token` in `grant_types_supported` and gave a refresh token
+  (`OicSecurityRealm.canRefreshToken`). Otherwise it sends the user back to sign in. Radish does
+  both, and every refresh re-checks the policy.
+- **Client authentication.** In well-known mode Jenkins picks `client_secret_basic` or
+  `client_secret_post` from the discovery document (`OicServerWellKnownConfiguration`). Radish
+  accepts both.
+- **Logout.** With "logout from provider" on, Jenkins sends `id_token_hint`, `state` and
+  `post_logout_redirect_uri` (from `postLogoutRedirectUrl`) to the `end_session_endpoint`.
+- **Claims.**
+  - `userNameField` defaults to `sub`; the guide sets `preferred_username`.
+  - `groupsFieldName` is a JMESPath to a list of strings; the guide uses `roles`.
+  - Groups become Jenkins authorities, visible at `/whoAmI/`.
+- **Role-based Authorization Strategy** assigns roles to authorities with
+  `entries: - group: "<name>"` (JCasC), matched by exact name.
+- **Two plugins.** "OpenId Connect Authentication" (`oic-auth`) adds the realm. It is labelled
+  **"Login with OpenID Connect"** and appears only once the plugin is installed and Jenkins has
+  restarted. "Role-based Authorization Strategy" (`role-strategy`) adds **Role-Based Strategy** and
+  *Manage and Assign Roles*. Installing only role-strategy gives no login option.
+- **UI labels** (from the plugin resources):
+  - **Discovery via well-known endpoint** and **Well-known configuration endpoint**;
+  - **User name field name**, **Full name field name**, **Email field name**, **Groups field name**;
+  - **Logout from OpenID Provider** and **Post logout redirect URL**;
+  - the properties **Enable Proof Key for Code Exchange (PKCE)** and **Escape Hatch**.
+- **Escape hatch.** The **Escape Hatch** property (Username, Secret, Group) is one local account.
+  It works at `<jenkins-url>/login` at any time, also when the provider is unreachable. The secret
+  is stored as a BCrypt hash, and it is not allowed in FIPS-140 mode. Jenkins runs one security
+  realm at a time, so the old local user database is otherwise off.
+- **"Could not extract credentials from request"** is thrown when the callback carries an OAuth error
+  instead of a code (pac4j `OidcCredentialsExtractor` returns nothing for an error response). The
+  reason is in the address bar (`error`, `error_description`) and in Radish Live logs.
+- **Rollback without the GUI** (`config.xml` in `JENKINS_HOME`, Jenkins stopped):
+  - Put back the realm `hudson.security.HudsonPrivateSecurityRealm` (`disableSignup`,
+    `enableCaptcha`) and the authorization `hudson.security.FullControlOnceLoggedInAuthorizationStrategy`
+    (`denyAnonymousReadAccess`). The class and field names come from Jenkins core.
+  - Local accounts keep their `passwordHash`.
+  - jenkins.io's documented fallback: delete `<securityRealm>` and `<authorizationStrategy>` and set
+    `<useSecurity>false</useSecurity>`. That leaves Jenkins open until a realm is set again.
+  - With Configuration as Code, change `jenkins.yaml` instead; it is applied at every start.
+  - To switch a plugin off from the file system, create `plugins/<name>.jpi.disabled`.
+  - [Disable access control](https://www.jenkins.io/doc/book/security/access-control/disable/) and
+    [Managing plugins](https://www.jenkins.io/doc/book/managing/plugins/).
+- **Sources:**
+  - [Plugin page](https://plugins.jenkins.io/oic-auth/)
+  - [Configuration reference](https://github.com/jenkinsci/oic-auth-plugin/blob/master/docs/configuration/README.md)
+  - [Groups from the IdP](https://github.com/jenkinsci/oic-auth-plugin/blob/master/docs/howto/GROUPS_FROM_IDP.md)
+  - [Source (OicSecurityRealm, Pkce, EscapeHatch)](https://github.com/jenkinsci/oic-auth-plugin/tree/master/src/main/java/org/jenkinsci/plugins/oic)
+  - [Role-based Authorization Strategy](https://github.com/jenkinsci/role-strategy-plugin)
+
+### Forgejo (17.0.4; 15 LTS)
+
+- **The authentication source** is `forgejo admin auth add-oauth --provider openidConnect` with
+  `--auto-discover-url <issuer>/.well-known/openid-configuration`. In the web UI it is
+  *Site administration › Identity & access › Authentication sources › Add authentication source*,
+  with type OAuth2 and provider OpenID Connect.
+- **Callback URL** = `ROOT_URL` + `user/oauth2/<source name>/callback`, with the name
+  path-escaped (`services/auth/source/oauth2/providers.go`). Renaming the source changes the URL.
+- **PKCE.** Forgejo sends S256 to `openidConnect` sources (`routers/web/auth/oauth.go`,
+  `generateCodeChallenge`).
+- **Claims.** They come from the ID token, merged with userinfo after its `sub` is checked (goth
+  `providers/openidConnect`). With `[oauth2_client] USERNAME = preferred_username` the account name
+  is `preferred_username`. The default, `nickname`, falls back to it.
+- **Group claim** (`--group-claim-name roles`):
+  - A list is used as it is; a string is split on commas.
+  - `--admin-group` and `--restricted-group` set or clear those flags on **every** sign-in
+    (`getUserAdminAndRestrictedFromGroupClaims`).
+  - `--group-team-map` maps groups to organisation teams.
+- **`OPENID_CONNECT_SCOPES`** in `app.ini`, when set, replaces the source's own scopes.
+- **Rollback** (from the source):
+  - The CLI cannot deactivate a source; the web UI checkbox "This authentication source is
+    activated" can.
+  - `forgejo admin auth delete` refuses while users or linked accounts still use the source ("still
+    in use"). Convert those users first: *User accounts › Edit › Authentication source "Local"*. A
+    user removes a link under *Settings › Security › Linked accounts*.
+  - Local accounts (`LoginSource` 0) and linked accounts keep signing in with their password, so
+    there is no lock-out while `ENABLE_INTERNAL_SIGNIN` stays true (the default).
+- **Account linking.** `ACCOUNT_LINKING = login` asks an existing user to confirm with their Forgejo
+  password once. `auto` links by user name or email without asking. Accounts are created on first
+  sign-in only with `ENABLE_AUTO_REGISTRATION = true`.
+- **Sources:**
+  - [Command line: admin auth](https://forgejo.org/docs/latest/admin/command-line/)
+  - [Config cheat sheet: oauth2_client](https://forgejo.org/docs/latest/admin/config-cheat-sheet/)
+  - [OIDC group mappings](https://forgejo.org/docs/latest/admin/advanced/oidc-group-mappings/)
+  - [Forgejo source](https://codeberg.org/forgejo/forgejo) (`services/auth/source/oauth2`, `routers/web/auth/oauth.go`, branch v17.0/forgejo)
+
 ## Still to prove in a lab
 
 - PAN-OS 11.2 firewall and Panorama on real hardware. The policy and FreeRADIUS path is covered
@@ -151,3 +255,5 @@ on that vendor's hardware.
   it if it exists.
 - sudo through pam_radius on RHEL 9 and Ubuntu 24.04 (the sudo PAM file layout the sed expects).
 - Proxmox VE 8/9 with the `server-admins` / `server-readonly` groups.
+- Jenkins and Forgejo against a real instance. The flows, claims and URLs follow their source
+  code, and Radish's own end-to-end tests play the relying party.

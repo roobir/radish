@@ -44,7 +44,7 @@ test('a simulation with wrong passwords changes no lockout counter, timestamp or
 
 test('a protocol without a result type is refused before any identity source is asked', async () => {
   const { db, engine } = labEngine();
-  const decision = await engine.decide(request('oidc'), { password: 'wrong' });
+  const decision = await engine.decide(request('kerberos'), { password: 'wrong' });
   assert.equal(decision.outcome, 'reject');
   assert.equal(decision.reasonCode, 'UNKNOWN_PROTOCOL');
   assert.equal(db.get('SELECT failed_count FROM users').failed_count, 0);

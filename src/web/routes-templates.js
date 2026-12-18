@@ -2,7 +2,7 @@
 // profiles and devices use each platform, "add the platform's roles", the editable device
 // configuration (stored with {{placeholders}}) and the per-device configuration snippet.
 import { HttpError } from './http.js';
-import { describeLibrary, findTemplate, snippetFor, snippetTemplate } from '../templates/index.js';
+import { describeLibrary, findTemplate, snippetFor, snippetTemplate, CONFIG_PARTS } from '../templates/index.js';
 import { now } from '../db/database.js';
 import { addPlan } from '../seed.js';
 import { SEED_PLANS } from '../seed-plans.js';
@@ -13,8 +13,11 @@ const MAX_CONFIG = 20_000;
 
 export function registerTemplates(app, { db, requireRole, devices, audit, settings }) {
   const overrides = () => db.getSetting('snippetOverrides', {});
+  // Applications count their OIDC clients where devices count network devices.
+  const deviceCount = (key) => db.get('SELECT (SELECT COUNT(*) FROM devices WHERE vendor = ?) + (SELECT COUNT(*) FROM oidc_clients WHERE app_type = ?) AS n', key, key).n;
   const usage = (key) => ({
-    devices: db.get('SELECT COUNT(*) AS n FROM devices WHERE vendor = ?', key).n,
+    devices: deviceCount(key),
+    oidcProfiles: db.all('SELECT id, name, decision, roles FROM oidc_profiles WHERE vendor = ? ORDER BY name', key).map((p) => ({ ...p, roles: JSON.parse(p.roles) })),
     radiusProfiles: db.all('SELECT id, name, decision, attributes FROM radius_profiles WHERE vendor = ? ORDER BY name', key).map((p) => ({ ...p, attributes: JSON.parse(p.attributes) })),
     shellProfiles: db.all('SELECT id, name, decision, default_priv, max_priv FROM shell_profiles WHERE vendor = ? ORDER BY name', key),
   });
@@ -22,15 +25,18 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
   // rules and the names of the profiles they return; Network Access matches on the service.
   const policySets = (key) => {
     const names = (table) => Object.fromEntries(db.all(`SELECT id, name FROM ${table}`).map((r) => [r.id, r.name]));
-    const [radius, shell, commands] = [names('radius_profiles'), names('shell_profiles'), names('command_sets')];
+    const [radius, shell, commands, oidc] = [names('radius_profiles'), names('shell_profiles'), names('command_sets'), names('oidc_profiles')];
     const targets = (item) => (item.attr === 'device.vendor' && (item.op === 'equals' ? item.value === key : item.op === 'in' && String(item.value).split(',').map((v) => v.trim()).includes(key)))
       || (key === 'network-access' && item.attr === 'request.service' && item.value === 'network-access');
     return db.all('SELECT id, name, position, enabled, conditions FROM policy_sets ORDER BY position, id')
       .map((set) => ({ ...set, conditions: JSON.parse(set.conditions) }))
-      .filter((set) => (set.conditions.items ?? []).some(targets))
+      // A set covers the platform when its own conditions name it, or one of its rules does
+      // (the lab's single "Applications (OIDC)" set picks each app in its rules).
+      .filter((set) => (set.conditions.items ?? []).some(targets)
+        || db.all('SELECT conditions FROM policy_rules WHERE policy_set_id = ?', set.id).some((rule) => (JSON.parse(rule.conditions).items ?? []).some(targets)))
       .map((set) => ({ id: set.id, name: set.name, enabled: Boolean(set.enabled), conditions: set.conditions,
-        rules: db.all('SELECT name, enabled, hits, conditions, radius_profile_id, shell_profile_id, command_set_id FROM policy_rules WHERE policy_set_id = ? ORDER BY position, id', set.id)
-          .map((r) => ({ name: r.name, enabled: Boolean(r.enabled), hits: r.hits, conditions: JSON.parse(r.conditions), radius: radius[r.radius_profile_id] ?? null, shell: shell[r.shell_profile_id] ?? null, commands: commands[r.command_set_id] ?? null })) }));
+        rules: db.all('SELECT name, enabled, hits, conditions, radius_profile_id, shell_profile_id, command_set_id, oidc_profile_id FROM policy_rules WHERE policy_set_id = ? ORDER BY position, id', set.id)
+          .map((r) => ({ name: r.name, enabled: Boolean(r.enabled), hits: r.hits, conditions: JSON.parse(r.conditions), radius: radius[r.radius_profile_id] ?? null, shell: shell[r.shell_profile_id] ?? null, commands: commands[r.command_set_id] ?? null, oidc: oidc[r.oidc_profile_id] ?? null })) }));
   };
   const known = (key) => {
     const template = findTemplate(key);
@@ -40,7 +46,7 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
 
   app.get('/api/templates', requireRole('readonly'), () => {
     const custom = overrides();
-    return { items: describeLibrary().map((t) => ({ ...t, customized: Boolean(custom[t.key]?.radius || custom[t.key]?.tacacs), deviceCount: db.get('SELECT COUNT(*) AS n FROM devices WHERE vendor = ?', t.key).n })) };
+    return { items: describeLibrary().map((t) => ({ ...t, customized: CONFIG_PARTS.some((part) => Boolean(custom[t.key]?.[part])), deviceCount: deviceCount(t.key) })) };
   });
 
   app.get('/api/templates/:key', requireRole('readonly'), ({ params }) => {
@@ -48,7 +54,7 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     const description = describeLibrary().find((t) => t.key === params.key);
     const custom = overrides()[params.key] ?? {};
     const suggested = POLICIES[params.key] ?? null;
-    return { ...description, ...usage(params.key), config: { builtin: snippetTemplate(params.key), custom: { radius: custom.radius ?? '', tacacs: custom.tacacs ?? '' } },
+    return { ...description, ...usage(params.key), config: { builtin: snippetTemplate(params.key), custom: Object.fromEntries(CONFIG_PARTS.map((part) => [part, custom[part] ?? ''])) },
       policy: { sets: policySets(params.key), suggested, suggestedExists: Boolean(suggested && db.get('SELECT 1 AS x FROM policy_sets WHERE name = ?', suggested.name)) } };
   });
 
@@ -57,7 +63,7 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     known(params.key);
     const next = { ...overrides() };
     const entry = {};
-    for (const part of ['radius', 'tacacs']) {
+    for (const part of CONFIG_PARTS) {
       const text = String(body[part] ?? '');
       if (text.length > MAX_CONFIG) throw new HttpError(400, `${part} configuration is longer than ${MAX_CONFIG} characters`);
       if (text.trim()) entry[part] = text;
@@ -86,6 +92,10 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     for (const c of template.commandSets) if (!exists('SELECT 1 AS x FROM command_sets WHERE name = ?', c.name)) {
       db.run('INSERT INTO command_sets (name, default_action, rules, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', c.name, c.default_action, JSON.stringify(c.rules), c.description ?? '', t, t);
       created.push(c.name);
+    }
+    for (const p of template.oidcProfiles ?? []) if (!exists('SELECT 1 AS x FROM oidc_profiles WHERE name = ?', p.name)) {
+      db.run('INSERT INTO oidc_profiles (name, vendor, decision, roles, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', p.name, template.key, p.decision ?? 'accept', JSON.stringify(p.roles), p.description ?? '', t, t);
+      created.push(p.name);
     }
     audit.record(admin.username, 'add device type roles', 'device type', template.label, `${created.length} objects`);
     return { created };

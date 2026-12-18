@@ -6,6 +6,7 @@ import { h, clear, fail, pageHead, badge, time } from './dom.js';
 import { editItem, showSnippet, testLdap, loadHelpers } from './editor.js';
 import { openCsvImport, CSV_RESOURCES } from './csv-import.js';
 import { icon } from './icons.js';
+import { oidcPanel, newClientSecret } from './pages/oidc-info.js';
 
 export { editItem, loadHelpers };
 
@@ -20,7 +21,7 @@ export function cellValue(field, value) {
 }
 
 function cell(column, field, item, labels = {}) {
-  if (column === 'vendor') return labels[item.vendor] ?? item.vendor;
+  if (column === 'vendor' || column === 'app_type') return labels[item[column]] ?? item[column];
   if (column === 'locked_until') return item.locked_until > new Date().toISOString() ? badge('Locked', 'fail') : '';
   if (/_at$/.test(column)) return item[column] ? h('span', { class: 'mono' }, time(item[column])) : h('span', { class: 'muted' }, 'Never');
   return cellValue(field, item[column]);
@@ -45,7 +46,8 @@ export async function render(main, ctx, [resource]) {
       columns.map((c) => h('td', {}, cell(c, fields[c], item, ctx.schema.vendorLabels))),
       h('td', { class: 'actions', onClick: (e) => e.stopPropagation() },
         resource === 'devices' ? h('button', { class: 'small', onClick: () => showSnippet(item) }, 'Configuration') : null,
-        resource === 'ldap_sources' && canWrite ? h('button', { class: 'small', onClick: () => testLdap(item) }, 'Test') : null)));
+        resource === 'ldap_sources' && canWrite ? h('button', { class: 'small', onClick: () => testLdap(item) }, 'Test') : null,
+        resource === 'oidc_clients' && canWrite && !item.public_client ? h('button', { class: 'small', onClick: () => newClientSecret(item, load) }, 'New secret') : null)));
     const empty = items.length ? 'No match for this filter.' : canWrite ? `No ${definition.label.toLowerCase()} yet. Use New to add the first one.` : `No ${definition.label.toLowerCase()} yet.`;
     clear(table).append(h('table', {}, h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, label(c))), h('th', {}, ''))),
       h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: columns.length + 1, class: 'empty' }, empty)))));
@@ -60,6 +62,7 @@ export async function render(main, ctx, [resource]) {
     pageHead(definition.label, definition.help ?? null,
       canWrite && CSV_RESOURCES.includes(resource) ? h('button', { onClick: () => openCsvImport(resource, definition.label, load).catch(fail) }, icon('upload'), 'Import CSV') : null,
       canWrite ? h('button', { class: 'primary', onClick: () => editItem(resource, ctx.schema, null, load) }, icon('plus'), 'New') : null),
+    ...(resource === 'oidc_clients' ? [await oidcPanel()] : []),
     h('div', { class: 'toolbar' }, filter), table);
   await load();
 }

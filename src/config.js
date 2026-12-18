@@ -38,5 +38,27 @@ export function loadConfig(env = process.env) {
     publicUrl: env.RADISH_PUBLIC_URL ?? '',
     // Ingress / reverse proxies whose X-Forwarded-For is believed (IPs or CIDRs, comma separated).
     trustedProxies: parseTrustedProxies(env.RADISH_TRUSTED_PROXIES ?? ''),
+    oidc: {
+      // The issuer apps trust, e.g. https://sso.example.com. Empty = taken from each request
+      // (lab only: the dashboard warns). RADISH_PUBLIC_URL is the fallback.
+      issuer: parseIssuer(env.RADISH_OIDC_ISSUER || env.RADISH_PUBLIC_URL || ''),
+      // A second listener that serves only /oidc/* and /.well-known/*, so the public route never
+      // reaches the admin GUI. 0 = off (OIDC is still served on the GUI port).
+      host: env.RADISH_OIDC_HOST ?? '0.0.0.0',
+      port: int(env.RADISH_OIDC_PORT, 8081),
+      sessionHours: int(env.RADISH_OIDC_SESSION_HOURS, 12),
+    },
   };
+}
+
+// The issuer is an origin only (https://host[:port]); every OIDC path hangs off it.
+export function parseIssuer(text) {
+  const value = String(text).trim().replace(/\/+$/, '');
+  if (!value) return '';
+  let url;
+  try { url = new URL(value); } catch { throw new Error(`RADISH_OIDC_ISSUER: '${value}' is not a URL`); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash || url.username) {
+    throw new Error(`RADISH_OIDC_ISSUER: use an origin such as https://sso.example.com (no path, query or user), got '${value}'`);
+  }
+  return url.origin;
 }

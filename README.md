@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A small AAA policy server for network and security devices.</b><br>
-  RADIUS (FreeRADIUS 3.2 inside) · TACACS+ (native) · policy sets · vendor templates · AD/LDAP · live authentication logs
+  RADIUS (FreeRADIUS 3.2 inside) · TACACS+ (native) · OpenID Connect single sign-on · policy sets · vendor templates · AD/LDAP · live authentication logs
 </p>
 
 <p align="center">
@@ -57,6 +57,7 @@ devices and users and a live stream of logins (`cd demo && npm install && npm ru
 | Identity | Internal users and groups, MAB endpoints and groups, AD/LDAP sources (LDAPS, nested AD groups) |
 | Policy | Ordered **policy sets** (when does it apply), identity source order, ordered **authorization rules** (first match), results: RADIUS authorization profiles, TACACS+ shell profiles, command sets |
 | Device types (Work Centers) | Per platform: a step-by-step onboarding guide (prerequisites, steps, checks, gotchas), its role profiles, the policy sets that apply to it with a suggested one to create in one step, and the device configuration (tmsh, set, clish, IOS, PAM...) which admins can edit; it is filled per device |
+| Single sign-on (OIDC) | OpenID Provider for web applications: authorization code flow with PKCE (S256), RS256-signed ID and access tokens, refresh tokens that rotate and re-check the policy, userinfo, RP-initiated logout. Each application is a "device" in the policy, so a rule decides who may sign in and returns a `roles` claim. Step-by-step guides for **Jenkins** and **Forgejo** |
 | Live logs | Every RADIUS/TACACS+ decision, command and accounting record streamed to the GUI, with each policy step, the attributes returned and the failure reason; CSV export and syslog/SIEM forwarding (UDP, TCP, TLS) of every decision and every admin change |
 | Tooling | Policy simulator, LDAP test, EAP certificate management (built-in CA or your PKI), JSON export/import, audit trail, Prometheus `/metrics` |
 | Administration | First-run setup with a one-time token, onboarding of GUI admins with temporary passwords, roles (readonly, operator, admin, superadmin), optional TOTP |
@@ -70,6 +71,7 @@ devices and users and a live stream of logins (`cd demo && npm install && npm ru
  browser ──HTTPS (ingress)──▶ GUI + REST API ─────┴──────────▶ policy engine ◀── identity: internal / AD-LDAP / endpoints
                                      │                              │
                                      └── SQLite (/data) ◀───────────┴── live log ──▶ GUI (SSE), syslog, metrics
+ web apps (Jenkins, Forgejo) + browsers ──HTTPS──▶ OIDC provider (8081: /oidc/*, /.well-known/*) ──▶ policy engine
 ```
 
 One container, one process tree: Node 24 runs the GUI/API, the TACACS+ server and the policy
@@ -122,7 +124,26 @@ labs, break-glass and service accounts. Bulk-load users, endpoints, devices or g
 | `RADISH_SESSION_HOURS` | `8` | GUI session lifetime |
 | `RADISH_LOG_RETENTION_DAYS` | `30` | Default auth-log retention (changeable in Settings) |
 | `RADISH_METRICS_TOKEN` | off | Bearer token for `/metrics` |
+| `RADISH_OIDC_ISSUER` | `RADISH_PUBLIC_URL` | The issuer applications trust, an origin such as `https://sso.example.com`. Unset: it follows each request's host (lab only, the GUI warns) |
+| `RADISH_OIDC_PORT` / `RADISH_OIDC_HOST` | `8081` / `0.0.0.0` | The OIDC-only listener: serves `/oidc/*` and `/.well-known/*` and nothing of the admin GUI. `0` = off (OIDC stays on the GUI port) |
+| `RADISH_OIDC_SESSION_HOURS` | `12` | Single sign-on session lifetime |
 | `RADISH_TRUSTED_PROXIES` | empty | Ingress / reverse-proxy IPs or CIDRs (comma separated) whose `X-Forwarded-For` is believed, so sign-in lockout and audit see the real client address. Empty = the socket address |
+
+## Single sign-on for web applications (OIDC)
+
+Radish 0.2.0 is an OpenID Provider. An application signs in the way a firewall does: a policy set
+matches (`request.protocol = oidc`, `device.name` = the application, `device.vendor` = its type such
+as `jenkins`), the user is checked against the set's identity sources (internal or AD/LDAP), and
+the first matching rule's **OIDC result** decides access and the `roles` claim.
+
+1. Set `RADISH_OIDC_ISSUER` and publish `/oidc` and `/.well-known` (the OIDC port) through your ingress.
+2. *Work Centers › Applications (OIDC)*: add the application with its exact redirect URI; copy the
+   client secret Radish shows once.
+3. *Work Centers › Device types › Jenkins* (or *Forgejo*): create the suggested policy and follow
+   the guide; its configuration block fills itself with your issuer, client ID and secret.
+
+How it works, the endpoints, the claims and the security choices: [docs/oidc.md](docs/oidc.md).
+The vendor facts the guides rely on, with sources: [docs/integrations.md](docs/integrations.md).
 
 ## Test and scan
 
@@ -151,13 +172,14 @@ them; FreeRADIUS itself is tracked by its pinned version in the `Dockerfile`.
 ```bash
 docker run -d --name radish --read-only --tmpfs /tmp \
   -e RADISH_SECRET_KEY="$(openssl rand -hex 32)" -e RADISH_SECURE_COOKIES=false \
-  -p 8080:8080 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.1.8
+  -p 8080:8080 -p 8081:8081 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
+  -v radish-data:/data ghcr.io/roobir/radish:0.2.0
 docker logs radish | grep "setup token"      # one-time token for the first sign-in
 ```
 
 Keep the `RADISH_SECRET_KEY` you choose: it decrypts every stored shared secret. Put the GUI behind
-TLS and drop `RADISH_SECURE_COOKIES=false` in production.
+TLS and drop `RADISH_SECURE_COOKIES=false` in production. Port 8081 is the OpenID Connect provider
+(single sign-on for Jenkins, Forgejo and other web apps): publish it, keep 8080 (the admin GUI) private.
 
 On a RHEL 9, Ubuntu or Debian host (Podman Quadlet or Docker, firewall ports, upgrades), see
 [docs/install-linux.md](docs/install-linux.md). The vendor facts behind each device guide, with
@@ -170,6 +192,8 @@ Example manifests are in `deploy/k8s`: create the `radish-secrets` Secret as des
 `service.yaml` (`radish-aaa`). Devices are identified by their source IP, so the load balancer
 must keep it (`externalTrafficPolicy: Local`; with kube-vip enable `svc_election`). Enter that
 address under *Settings → Radish address for devices* so generated device configurations use it.
+The Ingress sends `/oidc` and `/.well-known` to the OIDC port (8081); `RADISH_OIDC_ISSUER` in
+`deployment.yaml` is the URL Jenkins and Forgejo are given.
 Set `RADISH_TRUSTED_PROXIES` to the ingress controller's address range so GUI sign-in lockout and the
 audit trail record the browser's address, not the ingress pod's.
 
@@ -177,7 +201,7 @@ audit trail record the browser's address, not the ingress pod's.
 
 See [docs/enterprise-f5-waf.md](docs/enterprise-f5-waf.md): start with `RADISH_SEED=f5-waf`, add the AD source and
 the F5 devices, paste the generated tmsh, and nothing else changes. What changed in a release and how to
-upgrade: [docs/release-0.1.8.md](docs/release-0.1.8.md).
+upgrade: [docs/release-0.2.0.md](docs/release-0.2.0.md).
 
 ## License
 

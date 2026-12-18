@@ -14,6 +14,11 @@ export const GROUP_DESCRIPTIONS = {
   'labber-admins': ['user', 'labber-pve admins: settings, templates, user roles'],
   'labber-operators': ['user', 'labber-pve operators: build and run labs'],
   'labber-readonly': ['user', 'labber-pve read-only: view labs, open consoles'],
+  'jenkins-admins': ['user', 'Jenkins administrators (role jenkins-admin)'],
+  'jenkins-developers': ['user', 'Jenkins developers: read, build, cancel (role jenkins-developer)'],
+  'jenkins-viewers': ['user', 'Jenkins read-only (role jenkins-viewer)'],
+  'forgejo-admins': ['user', 'Forgejo site administrators (role forgejo-admin)'],
+  'forgejo-users': ['user', 'Forgejo users (role forgejo-user)'],
   'corp-users': ['user', '802.1X corporate users'],
   printers: ['endpoint', 'MAB printers and IoT'],
 };
@@ -72,6 +77,13 @@ export const POLICIES = {
     rule('Read-only', 'labber-readonly', 'labber-pve read-only (Class labber-readonly)')] },
   'linux-rhel': { name: 'RHEL server logins', rules: LINUX_RULES },
   linux: { name: 'Debian / Ubuntu server logins', rules: LINUX_RULES },
+  jenkins: { name: 'Jenkins sign-in', app: true, rules: [
+    { name: 'Admins', group: 'jenkins-admins', oidc: 'Jenkins admin' },
+    { name: 'Developers', group: 'jenkins-developers', oidc: 'Jenkins developer' },
+    { name: 'Viewers', group: 'jenkins-viewers', oidc: 'Jenkins viewer' }] },
+  forgejo: { name: 'Forgejo sign-in', app: true, rules: [
+    { name: 'Admins', group: 'forgejo-admins', oidc: 'Forgejo admin' },
+    { name: 'Users', group: 'forgejo-users', oidc: 'Forgejo user' }] },
   'network-access': { name: 'Network Access', service: 'network-access', rules: [
     { name: 'Printers (MAB)', when: [['endpoint.group', 'equals', 'printers']], radius: 'VLAN 99 (quarantine)' },
     rule('Corporate users', 'corp-users', 'VLAN 10 (corporate)')] },
@@ -84,7 +96,9 @@ export function policyPlan(key, { name, groups = {} } = {}) {
   const policy = POLICIES[key];
   if (!policy) return null;
   const rename = (group) => String(groups[group] ?? group).trim() || group;
-  const when = policy.service ? [['request.service', 'equals', policy.service]] : [['device.vendor', 'equals', key], ['request.service', 'equals', 'device-admin']];
+  // Applications match the OIDC protocol and their type; devices their vendor and device admin.
+  const when = policy.app ? [['request.protocol', 'equals', 'oidc'], ['device.vendor', 'equals', key]]
+    : policy.service ? [['request.service', 'equals', policy.service]] : [['device.vendor', 'equals', key], ['request.service', 'equals', 'device-admin']];
   const rules = policy.rules.map((r) => (r.group ? { ...r, group: rename(r.group) } : r));
   const used = [...new Set(policy.rules.filter((r) => r.group).map((r) => r.group))];
   return {

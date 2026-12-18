@@ -36,11 +36,16 @@ export function totpCode(secret, time = Date.now(), step = 30) {
   return String(number).padStart(6, '0');
 }
 
-export function verifyTotp(secret, code, time = Date.now()) {
-  if (!/^\d{6}$/.test(String(code ?? ''))) return false;
-  return [-1, 0, 1].some((drift) => crypto.timingSafeEqual(
-    Buffer.from(totpCode(secret, time + drift * 30_000)), Buffer.from(String(code))));
+// The 30-second step the code belongs to, or null. Callers that must refuse a replayed code
+// (sign-in) remember the last step used and refuse it or any earlier one.
+export function totpStep(secret, code, time = Date.now()) {
+  if (!/^\d{6}$/.test(String(code ?? ''))) return null;
+  const drift = [-1, 0, 1].find((d) => crypto.timingSafeEqual(
+    Buffer.from(totpCode(secret, time + d * 30_000)), Buffer.from(String(code))));
+  return drift === undefined ? null : Math.floor(time / 30_000) + drift;
 }
+
+export const verifyTotp = (secret, code, time = Date.now()) => totpStep(secret, code, time) !== null;
 
 export const otpauthUri = (secret, account, issuer = 'Radish') =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;

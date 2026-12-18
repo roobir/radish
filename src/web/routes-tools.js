@@ -7,9 +7,10 @@ import { testSource } from '../ldap/directory.js';
 import { plaintextWarning } from '../ldap/warnings.js';
 import { normalizeMac } from '../policy/identity.js';
 import { authorizeCommand } from '../policy/commands.js';
+import { buildClaims, subjectOf } from '../oidc/decide.js';
 
 export function registerTools(app, deps) {
-  const { requireRole, db, box, definitions, dictionary, engine, devices, certificates, supervisor, audit } = deps;
+  const { requireRole, db, box, definitions, dictionary, engine, devices, certificates, supervisor, audit, oidc } = deps;
 
   app.get('/api/schema', requireRole('readonly'), () => ({
     resources: definitions,
@@ -22,6 +23,7 @@ export function registerTools(app, deps) {
   // Dry run through the policy engine: nothing is logged, no lockout counter or rule hit changes,
   // no device needs to be online.
   app.post('/api/simulate', requireRole('operator'), async ({ body }) => {
+    if (body.protocol === 'oidc') return simulateOidc(body);
     const device = body.deviceId ? devices.findById(Number(body.deviceId)) : null;
     const protocol = body.protocol === 'tacacs' ? 'tacacs' : 'radius';
     const method = body.method || (protocol === 'tacacs' ? 'ascii' : 'pap');
@@ -43,6 +45,23 @@ export function registerTools(app, deps) {
     }
     return { ...decision, mode };
   });
+
+  // An application sign-in: password mode when a password is given, else 'recheck' (what single
+  // sign-on and token refresh run). The claims show what the app would receive.
+  async function simulateOidc(body) {
+    const client = oidc.clients.byId(Number(body.clientId));
+    if (!client) throw new HttpError(400, 'pick an application (Work Centers › Applications)');
+    const context = {
+      request: { protocol: 'oidc', service: 'app-login', method: body.password ? 'password' : 'sso' },
+      device: { name: client.name, vendor: client.appType, location: '', ip: '' },
+      identity: { username: String(body.username ?? '') }, endpoint: {}, radius: {}, tacacs: {}, oidc: { client_id: client.clientId, scope: 'openid profile email groups' },
+    };
+    const mode = body.password ? 'password' : 'recheck';
+    const decision = await engine.decide(context, { mode, password: body.password ?? null, dryRun: true });
+    const person = { username: decision.person?.username ?? context.identity.username, uuid: decision.person?.uuid, email: decision.person?.email ?? '', name: decision.person?.name ?? '' };
+    const claims = decision.outcome === 'accept' ? buildClaims({ decision, person, sub: subjectOf(person, decision.identitySource), scope: context.oidc.scope, client }) : null;
+    return { ...decision, mode, claims };
+  }
 
   app.post('/api/ldap/:id/test', requireRole('admin'), async ({ params, body }) => {
     const row = db.get('SELECT * FROM ldap_sources WHERE id = ?', Number(params.id));

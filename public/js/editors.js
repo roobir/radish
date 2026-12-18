@@ -13,7 +13,9 @@ function rowsEditor(initial, makeRow, addLabel) {
     body.append(line);
   };
   (initial ?? []).forEach(add);
-  const element = h('div', { class: 'rows-editor' }, body, h('button', { type: 'button', class: 'small', onClick: () => add() }, icon('plus'), addLabel.replace(/^\+ /, '')));
+  // A row added by the button gets the focus, so typing goes straight into it.
+  const addByButton = () => { add(); body.lastElementChild?.querySelector('input, select')?.focus(); };
+  const element = h('div', { class: 'rows-editor' }, body, h('button', { type: 'button', class: 'small', onClick: addByButton }, icon('plus'), addLabel.replace(/^\+ /, '')));
   return { element, read: () => rows.map((row) => row.read()) };
 }
 

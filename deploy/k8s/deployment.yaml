@@ -1,5 +1,6 @@
 # Radish: AAA policy server (https://github.com/roobir/radish). One container: the Node process
-# runs the GUI/API (8080), TACACS+ (4949) and supervises FreeRADIUS (1812/1813 udp) as its child.
+# runs the GUI/API (8080), the OIDC provider (8081: only /oidc/* and /.well-known/*), TACACS+
+# (4949) and supervises FreeRADIUS (1812/1813 udp) as its child.
 # Single replica with Recreate: the SQLite file on the PVC must never have two writers.
 # Image: Node 24 LTS + FreeRADIUS 3.2 on FROM scratch (no shell), multi-arch.
 #
@@ -36,10 +37,11 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: radish
-          image: ghcr.io/roobir/radish:0.1.8
+          image: ghcr.io/roobir/radish:0.2.0
           imagePullPolicy: IfNotPresent
           ports:
             - {containerPort: 8080, name: http, protocol: TCP}
+            - {containerPort: 8081, name: oidc, protocol: TCP}
             - {containerPort: 1812, name: radius-auth, protocol: UDP}
             - {containerPort: 1813, name: radius-acct, protocol: UDP}
             - {containerPort: 4949, name: tacacs, protocol: TCP}
@@ -50,6 +52,14 @@ spec:
             capabilities: {drop: [ALL]}
           env:
             - {name: RADISH_PUBLIC_URL, value: "https://radish.example.com"}
+            # The OIDC issuer applications (Jenkins, Forgejo) are configured with. Defaults to
+            # RADISH_PUBLIC_URL; never change it once applications use it.
+            - {name: RADISH_OIDC_ISSUER, value: "https://radish.example.com"}
+            # Your ingress controller's pod range (and any reverse proxy in front of it), so
+            # sign-in lockouts and the audit trail see the browser's address. With a LoadBalancer
+            # in front of the ingress, give its Service externalTrafficPolicy: Local as well, or
+            # every client arrives as a node address.
+            # - {name: RADISH_TRUSTED_PROXIES, value: "10.244.0.0/16"}
             - {name: RADISH_SEED, value: "lab"}
             - {name: RADISH_LOG_RETENTION_DAYS, value: "30"}
           envFrom:

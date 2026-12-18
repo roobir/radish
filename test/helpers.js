@@ -50,7 +50,7 @@ export async function testConfig(overrides = {}) {
     RADISH_DATA_DIR: dataDir, RADISH_RUN_DIR: path.join(dataDir, 'run'), RADISH_SECURE_COOKIES: 'false',
     RADISH_HTTP_HOST: '127.0.0.1', RADISH_TACACS_HOST: '127.0.0.1',
     RADISH_HTTP_PORT: String(await freePort()), RADISH_INTERNAL_PORT: String(await freePort()),
-    RADISH_TACACS_PORT: String(await freePort()), RADISH_RADIUS_AUTH_PORT: String(await freePort()), RADISH_RADIUS_ACCT_PORT: String(await freePort()),
+    RADISH_TACACS_PORT: String(await freePort()), RADISH_OIDC_PORT: String(await freePort()), RADISH_OIDC_HOST: '127.0.0.1', RADISH_RADIUS_AUTH_PORT: String(await freePort()), RADISH_RADIUS_ACCT_PORT: String(await freePort()),
     RADISH_SECRET_KEY: crypto.randomBytes(32).toString('hex'), RADISH_SETUP_TOKEN: 'test-setup-token', RADISH_SEED: 'lab',
     RADISH_RADIUS_ENABLED: freeradius ? 'true' : 'false',
     ...(freeradius ? { RADISH_RADIUSD_BIN: freeradius.bin, RADISH_RADIUSD_LIBDIR: freeradius.libDir, RADISH_RADIUSD_DICTDIR: freeradius.dictDir } : {}),

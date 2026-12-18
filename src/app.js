@@ -22,7 +22,9 @@ import { loadDictionary } from './radius/dictionary.js';
 import { seed } from './seed.js';
 import { createApp } from './web/http.js';
 import { createAuth } from './web/auth.js';
-import { createClientIp } from './web/client-ip.js';
+import { createClientIp, createTrustCheck } from './web/client-ip.js';
+import { createOidc } from './oidc/index.js';
+import { registerOidcAdmin } from './web/routes-oidc-admin.js';
 import { resourceDefinitions } from './web/resources.js';
 import { registerCrud } from './web/crud.js';
 import { registerOps } from './web/routes-ops.js';
@@ -59,7 +61,12 @@ export function createRadish(config, log = console) {
   let tacacsAddress = null;
 
   const app = createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log });
-  const auth = createAuth({ db, box, config, audit, clientIp: createClientIp(config.trustedProxies), log });
+  const clientIp = createClientIp(config.trustedProxies);
+  const auth = createAuth({ db, box, config, audit, clientIp, log });
+  const oidc = createOidc({ db, box, config, engine, logs, clientIp, trustsPeer: createTrustCheck(config.trustedProxies) });
+  // The OIDC-only listener: just /oidc/* and /.well-known/*, plus the sign-in page's files.
+  const oidcApp = config.oidc.port ? createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log, staticPrefix: '/oidc/' }) : null;
+  for (const target of [app, oidcApp].filter(Boolean)) oidc.register(target);
   const definitions = resourceDefinitions();
   const startedAt = new Date().toISOString();
   app.get('/api/session', (context) => auth.status(context));
@@ -72,40 +79,45 @@ export function createRadish(config, log = console) {
   const shared = { db, box, requireRole: auth.requireRole, audit, logs, sessions, supervisor, engine, devices, certificates, dictionary, definitions };
   registerCrud(app, shared);
   registerOps(app, { ...shared, sessionActive: auth.sessionActive, startedAt, tacacsStatus: () => ({ listening: Boolean(tacacsAddress), port: config.tacacsPort }) });
-  registerTools(app, shared);
+  registerTools(app, { ...shared, oidc });
   registerTemplates(app, { ...shared, settings: () => ({ ...settings(), radiusAuthPort: 1812, radiusAcctPort: 1813, tacacsPort: 49 }) });
   registerAdmin(app, { ...shared, onSettingsChanged: (next) => syslog.configure(next.syslog) });
   registerBackup(app, shared);
   registerCsv(app, shared);
   registerMetrics(app, { token: config.metricsToken, logs, supervisor, syslog, db });
+  registerOidcAdmin(app, { oidc, requireRole: auth.requireRole, audit, config });
+  oidcApp?.get('/healthz', () => ({ ok: true }));
 
   const timers = [];
   async function start() {
     certificates.ensure();
     let httpAddress;
+    let oidcAddress = null;
     try {
       await restApi.listen(config.internalPort);
       tacacsAddress = await tacacs.listen(config.tacacsPort, config.tacacsHost);
       httpAddress = await app.listen(config.httpPort, config.httpHost);
+      if (oidcApp) oidcAddress = await oidcApp.listen(config.oidc.port, config.oidc.host);
     } catch (error) {
       // Close whatever did open, so a failed start never leaves the process hanging.
-      await Promise.allSettled([app.close(), tacacs.close(), restApi.close()]);
+      await Promise.allSettled([app.close(), oidcApp?.close(), tacacs.close(), restApi.close()]);
       throw new Error(`radish could not listen: ${error.message}`);
     }
     supervisor.start();
-    const housekeeping = () => { logs.prune(settings().logRetentionDays); audit.prune(365); sessions.prune(24); };
+    const housekeeping = () => { logs.prune(settings().logRetentionDays); audit.prune(365); sessions.prune(24); oidc.prune(); };
     housekeeping();
     timers.push(setInterval(housekeeping, 3_600_000).unref());
-    log.log(`radish: GUI on :${httpAddress.port}, TACACS+ on :${tacacsAddress.port}, RADIUS ${config.radiusEnabled ? `on :${config.radiusAuthPort}/${config.radiusAcctPort}` : 'off'}`);
-    return { http: httpAddress, tacacs: tacacsAddress };
+    log.log(`radish: GUI on :${httpAddress.port}, TACACS+ on :${tacacsAddress.port}, RADIUS ${config.radiusEnabled ? `on :${config.radiusAuthPort}/${config.radiusAcctPort}` : 'off'}, OIDC ${oidcAddress ? `on :${oidcAddress.port}` : 'on the GUI port only'}`);
+    if (!config.oidc.issuer) log.warn('radish: RADISH_OIDC_ISSUER is not set; the OIDC issuer follows each request\'s host (fine for a lab, set it for production)');
+    return { http: httpAddress, tacacs: tacacsAddress, oidc: oidcAddress };
   }
 
   async function stop() {
     timers.forEach(clearInterval);
     await supervisor.stop();
-    await Promise.allSettled([app.close(), tacacs.close(), restApi.close()]);
+    await Promise.allSettled([app.close(), oidcApp?.close(), tacacs.close(), restApi.close()]);
     db.close();
   }
 
-  return { start, stop, db, box, logs, engine, identity, devices, sessions, supervisor, certificates };
+  return { start, stop, db, box, logs, engine, identity, devices, sessions, supervisor, certificates, oidc };
 }

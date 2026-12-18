@@ -26,7 +26,7 @@ export const REASONS = {
 
 // The protocols a rule can return a result for. Anything else is refused before any identity
 // source is asked, so a new protocol can never borrow another protocol's result by accident.
-const PROTOCOLS = new Set(['radius', 'tacacs']);
+const PROTOCOLS = new Set(['radius', 'tacacs', 'oidc']);
 
 const STATUS_REASON = { 'not_found': 'USER_NOT_FOUND', 'bad_password': 'BAD_PASSWORD', 'disabled': 'ACCOUNT_DISABLED', 'expired': 'ACCOUNT_EXPIRED', 'locked': 'ACCOUNT_LOCKED', 'error': 'IDENTITY_ERROR' };
 const parse = (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } };
@@ -37,10 +37,11 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
     radius_profiles: 'SELECT * FROM radius_profiles WHERE id = ?',
     shell_profiles: 'SELECT * FROM shell_profiles WHERE id = ?',
     command_sets: 'SELECT * FROM command_sets WHERE id = ?',
+    oidc_profiles: 'SELECT * FROM oidc_profiles WHERE id = ?',
   };
   const profile = (table, id) => {
     const row = id ? db.get(QUERIES[table], id) : null;
-    return row ? { ...row, attributes: parse(row.attributes ?? '[]', []), rules: parse(row.rules ?? '[]', []) } : null;
+    return row ? { ...row, attributes: parse(row.attributes ?? '[]', []), rules: parse(row.rules ?? '[]', []), roles: parse(row.roles ?? '[]', []) } : null;
   };
 
   function reject(decision, code, extra = '') {
@@ -51,7 +52,9 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
     return decision;
   }
 
-  // mode: 'password' | 'lookup' | 'mab'. password is only used in 'password' mode.
+  // mode: 'password' | 'lookup' | 'recheck' | 'mab'. password is only used in 'password' mode.
+  // 'lookup' trusts an earlier password check and lets an unknown user reach the rules (TACACS+
+  // authorization); 'recheck' (OIDC single sign-on and refresh) rejects a user who is gone.
   // dryRun (the GUI simulator): same decision, but no lockout counter, timestamp or rule hit changes.
   async function decide(context, { mode = 'password', password = null, dryRun = false } = {}) {
     const steps = [];
@@ -77,6 +80,7 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
     } else {
       const sources = parse(set.identity_sources, ['internal']);
       const result = await identity.authenticate(sources, context.identity.username, password, { verify: mode === 'password', steps, dryRun });
+      decision.person = result.person ?? null;
       if (result.status !== 'ok' && !(mode === 'lookup' && result.status === 'not_found')) {
         decision.identitySource = result.source ?? '';
         return reject(decision, STATUS_REASON[result.status] ?? 'USER_NOT_FOUND');
@@ -99,6 +103,12 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
       decision.profile = decision.shellProfile.name;
       if (decision.shellProfile.decision === 'reject') return reject(decision, 'DENY_PROFILE', decision.profile);
       steps.push(`Shell profile '${decision.profile}'${decision.commandSet ? `, command set '${decision.commandSet.name}'` : ''}`);
+    } else if (context.request.protocol === 'oidc') {
+      decision.oidcProfile = profile('oidc_profiles', rule.oidc_profile_id);
+      if (!decision.oidcProfile) return reject(decision, 'NO_RESULT', 'no OIDC result');
+      decision.profile = decision.oidcProfile.name;
+      if (decision.oidcProfile.decision === 'reject') return reject(decision, 'DENY_PROFILE', decision.profile);
+      steps.push(`OIDC result '${decision.profile}' (roles: ${decision.oidcProfile.roles.join(', ') || 'none'})`);
     } else if (context.request.protocol === 'radius') {
       decision.radiusProfile = profile('radius_profiles', rule.radius_profile_id);
       if (!decision.radiusProfile) return reject(decision, 'NO_RESULT', 'no RADIUS profile');

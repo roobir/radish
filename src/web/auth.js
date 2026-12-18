@@ -4,7 +4,7 @@
 import { HttpError } from './http.js';
 import { sha256, randomToken, safeEqual } from '../lib/secrets.js';
 import { hashPassword, verifyPassword, passwordProblems, DUMMY_HASH } from '../lib/passwords.js';
-import { verifyTotp } from '../lib/totp.js';
+import { totpStep } from '../lib/totp.js';
 import { now } from '../db/database.js';
 
 export const ROLES = ['readonly', 'operator', 'admin', 'superadmin'];
@@ -16,6 +16,8 @@ export function createAuth({ db, box, config, audit, clientIp = (request) => req
   const cookieName = config.secureCookies ? '__Host-radish' : 'radish';
   const setupToken = config.setupToken || randomToken(18);
   const failures = new Map();
+  // Last TOTP step each admin signed in with: a code seen once (shoulder-surfed, phished) is refused.
+  const usedTotpSteps = new Map();
   const needsSetup = () => !db.get('SELECT 1 AS one FROM admins LIMIT 1');
   if (needsSetup()) log.warn(`radish: no administrators yet. Open the GUI and use setup token: ${setupToken}`);
 
@@ -80,13 +82,15 @@ export function createAuth({ db, box, config, audit, clientIp = (request) => req
     const admin = db.get('SELECT * FROM admins WHERE username = ?', String(username));
     const passwordOk = verifyPassword(String(password), admin?.password_hash ?? DUMMY_HASH) && admin && !admin.disabled;
     if (passwordOk && admin.totp_secret_enc && !code) throw new HttpError(401, 'one-time code required', { totp: true });
-    const totpOk = !admin?.totp_secret_enc || verifyTotp(box.decrypt(admin.totp_secret_enc), code);
+    const step = admin?.totp_secret_enc ? totpStep(box.decrypt(admin.totp_secret_enc), code) : null;
+    const totpOk = !admin?.totp_secret_enc || (step !== null && step > (usedTotpSteps.get(admin.id) ?? -1));
     if (!passwordOk || !totpOk) {
       failures.set(key, { count: (entry?.count ?? 0) + 1, until: Date.now() + LOCK_MS });
       audit.record(String(username).slice(0, 64), 'login failed', 'admin', username, ip);
       throw new HttpError(401, 'wrong user name, password or code');
     }
     failures.delete(key);
+    if (step !== null) usedTotpSteps.set(admin.id, step);
     audit.record(admin.username, 'login', 'admin', admin.username, ip);
     const csrf = startSession(context, admin);
     return { ok: true, csrf, admin: { username: admin.username, role: admin.role, mustChange: Boolean(admin.must_change_password) } };

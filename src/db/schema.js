@@ -100,6 +100,29 @@ CREATE TABLE IF NOT EXISTS radius_sessions (
   nas_port TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, started_at TEXT NOT NULL,
   updated_at TEXT NOT NULL, stopped_at TEXT, input_octets INTEGER NOT NULL DEFAULT 0,
   output_octets INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS oidc_profiles (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, vendor TEXT NOT NULL DEFAULT 'generic-oidc',
+  decision TEXT NOT NULL DEFAULT 'accept', roles TEXT NOT NULL DEFAULT '[]',
+  description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS oidc_clients (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, client_id TEXT NOT NULL UNIQUE,
+  app_type TEXT NOT NULL DEFAULT 'generic-oidc', secret_hash TEXT, public_client INTEGER NOT NULL DEFAULT 0,
+  require_pkce INTEGER NOT NULL DEFAULT 1, redirect_uris TEXT NOT NULL DEFAULT '[]',
+  post_logout_redirect_uris TEXT NOT NULL DEFAULT '[]', groups_filter TEXT NOT NULL DEFAULT '',
+  access_token_minutes INTEGER NOT NULL DEFAULT 10, refresh_hours INTEGER NOT NULL DEFAULT 12,
+  enabled INTEGER NOT NULL DEFAULT 1, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS oidc_sessions (
+  token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, source TEXT NOT NULL, sub TEXT NOT NULL,
+  auth_time INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, client_ip TEXT);
+
+CREATE TABLE IF NOT EXISTS oidc_refresh_tokens (
+  token_hash TEXT PRIMARY KEY, family TEXT NOT NULL, client_id TEXT NOT NULL, session_hash TEXT,
+  username TEXT NOT NULL, source TEXT NOT NULL, sub TEXT NOT NULL, scope TEXT NOT NULL, auth_time INTEGER NOT NULL,
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS oidc_refresh_family ON oidc_refresh_tokens(family);
 `;
 
 // Columns added after a release: [table, column, definition]. openDatabase() adds any that an
@@ -111,6 +134,7 @@ export const MIGRATIONS = [
   ['users', 'uuid', 'TEXT'],
   ['users', 'email', "TEXT NOT NULL DEFAULT ''"],
   ['users', 'display_name', "TEXT NOT NULL DEFAULT ''"],
+  ['policy_rules', 'oidc_profile_id', 'INTEGER REFERENCES oidc_profiles(id) ON DELETE SET NULL'],
 ];
 
 // A random version 4 UUID in SQL, so the database itself guarantees one on every insert path

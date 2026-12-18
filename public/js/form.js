@@ -6,7 +6,7 @@ import { conditionsEditor, attributesEditor, commandRulesEditor, listEditor } fr
 
 export function buildForm(definition, item, schema, options = {}) {
   const readers = {};
-  const wide = new Set(['textarea', 'conditions', 'attributes', 'command-rules', 'list']);
+  const wide = new Set(['textarea', 'conditions', 'attributes', 'command-rules', 'list', 'urls']);
   const cells = definition.fields.filter((field) => !(options.hidden ?? []).includes(field.name)).map((field) => {
     const id = `f-${field.name}`;
     const value = item?.[field.name] ?? field.default;
@@ -16,6 +16,11 @@ export function buildForm(definition, item, schema, options = {}) {
     switch (field.type) {
       case 'textarea': input = h('textarea', { id, value: value ?? '', maxlength: field.max }); readers[field.name] = () => input.value; break;
       case 'int': input = h('input', { id, type: 'number', min: field.min, max: field.max, value: value ?? '' }); readers[field.name] = () => Number(input.value); break;
+      case 'secret-status': {
+        if (!item?.id) return null; // generated after the application is created
+        return h('div', {}, label, h('input', { id, value: item[`${field.name}_set`] ? 'Set (stored as a hash)' : 'Not set: use "New secret" on the list', readonly: true }), help);
+      }
+      case 'urls': { const editor = listEditor(value ?? [], []); input = editor.element; readers[field.name] = editor.read; break; }
       case 'readonly': {
         if (!item?.id) return null; // nothing to show before the server has created it
         return h('div', {}, label, h('input', { id, value: value ?? '', readonly: true }), help);

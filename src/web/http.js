@@ -1,5 +1,7 @@
-// Tiny HTTP framework for the Radish GUI and API: routing with :params, JSON bodies with a size
-// cap, cookies, strict security headers on every response and static files from public/.
+// Tiny HTTP framework for the Radish GUI and API: routing with :params, JSON or form-encoded
+// bodies (the OIDC token endpoint) with a size cap, cookies, strict security headers on every
+// response and static files from public/. `staticPrefix` limits static files to one folder and
+// turns off the single-page fallback (the OIDC-only listener serves just public/oidc/).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,13 +44,22 @@ function readBody(request) {
     request.on('end', () => {
       const text = Buffer.concat(chunks).toString('utf8');
       if (!text) return resolve({});
+      // Form posts become plain objects; a repeated name keeps its first value and is reported
+      // in duplicateParams, since OAuth refuses repeated parameters (RFC 6749 3.1).
+      if (/^application\/x-www-form-urlencoded/i.test(request.headers['content-type'] ?? '')) {
+        const params = new URLSearchParams(text);
+        const body = {};
+        const duplicates = new Set();
+        for (const [name, value] of params) { if (Object.hasOwn(body, name)) duplicates.add(name); else body[name] = value; }
+        return resolve(Object.defineProperty(body, 'duplicateParams', { value: [...duplicates], enumerable: false }));
+      }
       try { resolve(JSON.parse(text)); } catch { reject(new HttpError(400, 'request body is not valid JSON')); }
     });
     request.on('error', reject);
   });
 }
 
-export function createApp({ publicDir, hsts = false, log = console }) {
+export function createApp({ publicDir, hsts = false, log = console, staticPrefix = '' }) {
   const routes = [];
   const add = (method, pattern, ...handlers) => {
     const names = [];
@@ -58,6 +69,7 @@ export function createApp({ publicDir, hsts = false, log = console }) {
   };
 
   const staticFile = (pathname, response) => {
+    if (staticPrefix && !pathname.startsWith(staticPrefix)) return false;
     const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
     const file = path.resolve(publicDir, relative);
     if (!file.startsWith(path.resolve(publicDir) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
@@ -79,7 +91,7 @@ export function createApp({ publicDir, hsts = false, log = console }) {
       const route = routes.find((r) => r.method === request.method && r.regex.test(url.pathname));
       if (!route) {
         if (request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile(url.pathname, response)) return;
-        if (request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile('/', response)) return;
+        if (!staticPrefix && request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile('/', response)) return;
         throw new HttpError(404, `no route for ${request.method} ${url.pathname}`);
       }
       const match = route.regex.exec(url.pathname);
