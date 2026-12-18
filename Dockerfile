@@ -83,7 +83,7 @@ RUN ["/opt/freeradius/sbin/radiusd", "-v"]
 # hadolint ignore=DL3059
 RUN ["/usr/local/bin/node", "src/selfcheck.js"]
 USER 65532:65532
-EXPOSE 8080 1812/udp 1813/udp 4949
+EXPOSE 8080 8081 1812/udp 1813/udp 4949
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD ["/usr/local/bin/node", "/app/src/healthcheck.js"]
 ENTRYPOINT ["/usr/local/bin/node", "src/server.js"]

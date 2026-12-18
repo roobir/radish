@@ -27,6 +27,21 @@ function checkAttributes(rows, field, dictionary) {
   return { rows: clean, errors };
 }
 
+// Redirect URIs: absolute http(s) URLs without a fragment (OAuth 2.0, RFC 6749 3.1.2) or
+// user info, at most 10. http is allowed for labs; the URI is compared exactly at sign-in.
+export function urlProblems(list) {
+  if (!Array.isArray(list) || list.length > 10 || list.some((item) => typeof item !== 'string' || !item.trim() || item.length > 512)) return ['a list of up to 10 URLs'];
+  const problems = [];
+  for (const item of list) {
+    let url;
+    try { url = new URL(item.trim()); } catch { problems.push(`'${item}' is not an absolute URL`); continue; }
+    if (!['https:', 'http:'].includes(url.protocol)) problems.push(`'${item}' must start with https:// or http://`);
+    else if (url.hash || item.includes('#')) problems.push(`'${item}' must not contain a #fragment`);
+    else if (url.username || url.password) problems.push(`'${item}' must not contain a user name or password`);
+  }
+  return problems;
+}
+
 export function validateResource(definition, input, { existing = null, box, dictionary = null, refExists = () => true } = {}) {
   const values = {};
   const errors = [];
@@ -42,6 +57,7 @@ export function validateResource(definition, input, { existing = null, box, dict
         if (field.required && !value) { errors.push(`${label} is required`); break; }
         if (field.max && value.length > field.max) errors.push(`${label}: at most ${field.max} characters`);
         if (field.pattern && value && !new RegExp(field.pattern).test(value)) errors.push(`${label}: not in the expected format`); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+        if (field.regex && value) { try { new RegExp(value); } catch (error) { errors.push(`${label}: ${error.message}`); } } // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
         values[field.name] = value;
         break;
       }
@@ -84,8 +100,15 @@ export function validateResource(definition, input, { existing = null, box, dict
           if (field.name === 'password') Object.assign(values, { nt_hash_enc: peapAllowed(input, existing) ? box.encrypt(ntHash(String(value))) : null, failed_count: 0, locked_until: null });
         }
         break;
-      case 'readonly':
-        break; // shown in the GUI, set only by Radish itself (e.g. users.uuid)
+      case 'readonly': case 'secret-status':
+        break; // shown in the GUI, set only by Radish itself (users.uuid, OIDC client secrets)
+      case 'urls': {
+        const problems = urlProblems(value);
+        if (problems.length) errors.push(...problems.map((p) => `${label}: ${p}`));
+        else if (field.required && !value.length) errors.push(`${label}: at least one is required`);
+        else values[field.name] = JSON.stringify([...new Set(value.map((item) => item.trim()))]);
+        break;
+      }
       case 'unlock':
         if (value === true) Object.assign(values, { failed_count: 0, locked_until: null });
         break;

@@ -17,11 +17,14 @@ const SIMPLE = {
   shell_profiles: ['name', 'vendor', 'decision', 'default_priv', 'max_priv', 'attributes', 'description'],
   command_sets: ['name', 'default_action', 'rules', 'description'],
   policy_sets: ['name', 'position', 'enabled', 'conditions', 'identity_sources', 'unknown_endpoint', 'description'],
+  oidc_profiles: ['name', 'vendor', 'decision', 'roles', 'description'],
+  // Client secrets are never exported: an imported application needs "New secret" in the GUI.
+  oidc_clients: ['name', 'client_id', 'app_type', 'redirect_uris', 'post_logout_redirect_uris', 'public_client', 'require_pkce', 'groups_filter', 'access_token_minutes', 'refresh_hours', 'enabled', 'description'],
 };
 const KEY = { endpoints: 'mac' };
 const TIMESTAMPED = (table) => table !== 'identity_groups';
-const JSON_COLUMNS = new Set(['attributes', 'rules', 'conditions', 'identity_sources']);
-const RESULT_REFS = [['radius_profile', 'radius_profiles', 'RADIUS profile'], ['shell_profile', 'shell_profiles', 'shell profile'], ['command_set', 'command_sets', 'command set']];
+const JSON_COLUMNS = new Set(['attributes', 'rules', 'conditions', 'identity_sources', 'roles', 'redirect_uris', 'post_logout_redirect_uris']);
+const RESULT_REFS = [['radius_profile', 'radius_profiles', 'RADIUS profile'], ['shell_profile', 'shell_profiles', 'shell profile'], ['command_set', 'command_sets', 'command set'], ['oidc_profile', 'oidc_profiles', 'OIDC result']];
 
 export function registerBackup(app, { db, requireRole, audit, dictionary }) {
   const pick = (row, columns) => Object.fromEntries(columns.map((c) => [c, JSON_COLUMNS.has(c) ? JSON.parse(row[c]) : row[c]]));
@@ -33,7 +36,7 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
     out.users = db.all('SELECT * FROM users ORDER BY id').map((row) => ({ ...pick(row, ['username', 'uuid', 'email', 'display_name', 'allow_peap', 'description', 'enabled', 'expires_at']), groups: JSON.parse(row.groups) }));
     out.policy_rules = db.all('SELECT r.*, s.name AS policy_set FROM policy_rules r JOIN policy_sets s ON s.id = r.policy_set_id ORDER BY s.position, r.position').map((row) => ({
       policy_set: row.policy_set, name: row.name, position: row.position, enabled: row.enabled, conditions: JSON.parse(row.conditions), description: row.description,
-      radius_profile: nameOf('radius_profiles', row.radius_profile_id), shell_profile: nameOf('shell_profiles', row.shell_profile_id), command_set: nameOf('command_sets', row.command_set_id),
+      radius_profile: nameOf('radius_profiles', row.radius_profile_id), shell_profile: nameOf('shell_profiles', row.shell_profile_id), command_set: nameOf('command_sets', row.command_set_id), oidc_profile: nameOf('oidc_profiles', row.oidc_profile_id),
     }));
     audit.record(admin.username, 'export', 'config', 'all');
     response.setHeader('content-disposition', 'attachment; filename="radish-config.json"');
@@ -50,10 +53,13 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
       for (const [table, columns] of Object.entries(SIMPLE)) {
         const key = KEY[table] ?? 'name';
         for (const item of body[table] ?? []) {
-          const values = columns.map((c) => (JSON_COLUMNS.has(c) ? JSON.stringify(item[c] ?? (c === 'conditions' ? { match: 'all', items: [] } : [])) : item[c] ?? null));
+          // Only the columns the item carries: a missing one keeps the stored value on update and
+          // takes the schema default on insert (a NULL would break NOT NULL columns such as enabled).
+          const present = columns.filter((c) => item[c] !== undefined && item[c] !== null);
+          const values = present.map((c) => (JSON_COLUMNS.has(c) ? JSON.stringify(item[c]) : item[c]));
           const existing = db.get(`SELECT id FROM ${table} WHERE ${key} = ?`, item[key]);
-          if (existing) db.run(`UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(', ')}${TIMESTAMPED(table) ? ', updated_at = ?' : ''} WHERE id = ?`, ...values, ...(TIMESTAMPED(table) ? [t] : []), existing.id);
-          else db.run(`INSERT INTO ${table} (${columns.join(', ')}${TIMESTAMPED(table) ? ', created_at, updated_at' : ''}) VALUES (${columns.map(() => '?').join(', ')}${TIMESTAMPED(table) ? ', ?, ?' : ''})`, ...values, ...(TIMESTAMPED(table) ? [t, t] : []));
+          if (existing) db.run(`UPDATE ${table} SET ${present.map((c) => `${c} = ?`).join(', ')}${TIMESTAMPED(table) ? ', updated_at = ?' : ''} WHERE id = ?`, ...values, ...(TIMESTAMPED(table) ? [t] : []), existing.id);
+          else db.run(`INSERT INTO ${table} (${present.join(', ')}${TIMESTAMPED(table) ? ', created_at, updated_at' : ''}) VALUES (${present.map(() => '?').join(', ')}${TIMESTAMPED(table) ? ', ?, ?' : ''})`, ...values, ...(TIMESTAMPED(table) ? [t, t] : []));
           counts[table] = (counts[table] ?? 0) + 1;
         }
       }
@@ -71,13 +77,13 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
         const results = Object.fromEntries(RESULT_REFS.map(([field, table]) => [field, idOf(table, rule[field])]));
         const missing = RESULT_REFS.find(([field]) => rule[field] && !results[field]);
         if (missing) throw new HttpError(400, `rule '${rule.name}' in '${rule.policy_set}' refers to unknown ${missing[2]} '${rule[missing[0]]}'; nothing was imported`);
-        db.run('INSERT INTO policy_rules (policy_set_id, name, position, enabled, conditions, radius_profile_id, shell_profile_id, command_set_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        db.run('INSERT INTO policy_rules (policy_set_id, name, position, enabled, conditions, radius_profile_id, shell_profile_id, command_set_id, oidc_profile_id, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           setId, rule.name, rule.position ?? 100, rule.enabled === undefined || rule.enabled ? 1 : 0, JSON.stringify(rule.conditions ?? { match: 'all', items: [] }),
-          results.radius_profile, results.shell_profile, results.command_set, rule.description ?? '', t, t);
+          results.radius_profile, results.shell_profile, results.command_set, results.oidc_profile, rule.description ?? '', t, t);
         counts.policy_rules = (counts.policy_rules ?? 0) + 1;
       }
     });
     audit.record(admin.username, 'import', 'config', 'all', counts);
-    return { ok: true, counts, note: 'New devices have no secrets and new users are disabled without a password: set them in the GUI.' };
+    return { ok: true, counts, note: 'New devices have no secrets, new users are disabled without a password and new applications have no client secret: set them in the GUI.' };
   });
 }

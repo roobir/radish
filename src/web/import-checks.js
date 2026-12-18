@@ -5,12 +5,17 @@ import { validateBlock } from '../policy/conditions.js';
 import { validateCommandRules } from '../policy/commands.js';
 import { normalizeMac } from '../policy/identity.js';
 import { validAddress } from '../devices.js';
-import { vendorKeys } from '../templates/index.js';
+import { vendorKeys, appKeys } from '../templates/index.js';
+import { urlProblems } from './validate.js';
 import { resourceDefinitions } from './resources.js';
 import { UUID_PATTERN } from './import-users.js';
 
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9:_.-]{0,63}$/;
 const DECISIONS = ['accept', 'reject'];
+const REQUIRED = {
+  identity_groups: ['name'], endpoints: ['mac'], devices: ['name', 'address', 'vendor'], ldap_sources: ['name', 'url', 'base_dn'],
+  radius_profiles: ['name'], shell_profiles: ['name'], command_sets: ['name'], policy_sets: ['name'], oidc_profiles: ['name'], oidc_clients: ['name', 'client_id'],
+};
 // The same patterns the Internal users form enforces.
 const USER_FIELDS = Object.fromEntries(resourceDefinitions().users.fields.filter((field) => field.pattern).map((field) => [field.name, field]));
 
@@ -25,6 +30,13 @@ export function checkImport(body, dictionary) {
       else if (strict && dictionary?.loaded && !dictionary.has(attr.name)) say(where, `attribute '${attr.name}' is not in the FreeRADIUS dictionaries`);
     }
   };
+  // Columns without a schema default: an item without them could only fail half-way through.
+  for (const [table, columns] of Object.entries(REQUIRED)) {
+    for (const item of body[table] ?? []) {
+      const missing = columns.filter((column) => typeof item?.[column] !== 'string' || !item[column].trim());
+      if (missing.length) say(`${table} ${item?.name ?? item?.mac ?? '(unnamed)'}`, `missing ${missing.join(', ')}`);
+    }
+  }
   for (const device of body.devices ?? []) {
     if (!validAddress(device.address)) say(`device ${device.name}`, `address '${device.address}' is not an IP or CIDR`);
     if (!vendors.has(device.vendor)) say(`device ${device.name}`, `unknown device type '${device.vendor}'`);
@@ -49,8 +61,23 @@ export function checkImport(body, dictionary) {
     if (!(p.default_priv >= 0 && p.max_priv <= 15)) say(`shell profile ${p.name}`, 'privilege levels must be 0-15');
     attributes(`shell profile ${p.name}`, p.attributes, false);
   }
+  for (const p of body.oidc_profiles ?? []) {
+    if (!DECISIONS.includes(p.decision ?? 'accept')) say(`OIDC result ${p.name}`, 'decision must be accept or reject');
+    if (p.vendor !== undefined && !appKeys().includes(p.vendor)) say(`OIDC result ${p.name}`, `unknown application type '${p.vendor}'`);
+    if (p.roles !== undefined && (!Array.isArray(p.roles) || p.roles.some((role) => typeof role !== 'string' || role.length > 120))) say(`OIDC result ${p.name}`, 'roles must be a list of names');
+  }
+  for (const c of body.oidc_clients ?? []) {
+    if (!/^[A-Za-z0-9._~-]{3,64}$/.test(String(c.client_id ?? ''))) say(`application ${c.name}`, `client_id '${c.client_id}' is not valid`);
+    if (c.app_type !== undefined && !appKeys().includes(c.app_type)) say(`application ${c.name}`, `unknown application type '${c.app_type}'`);
+    for (const column of ['redirect_uris', 'post_logout_redirect_uris']) if (c[column] !== undefined) urlProblems(c[column]).forEach((text) => say(`application ${c.name}`, `${column}: ${text}`));
+  }
   for (const c of body.command_sets ?? []) validateCommandRules(c.rules).forEach((text) => say(`command set ${c.name}`, text));
-  for (const s of body.policy_sets ?? []) validateBlock(s.conditions ?? { items: [] }).forEach((text) => say(`policy set ${s.name}`, text));
+  for (const s of body.policy_sets ?? []) {
+    validateBlock(s.conditions ?? { items: [] }).forEach((text) => say(`policy set ${s.name}`, text));
+    const sources = s.identity_sources;
+    // A string here would be walked character by character and find no user at all.
+    if (sources !== undefined && (!Array.isArray(sources) || sources.some((source) => typeof source !== 'string' || !(source === 'internal' || source.startsWith('ldap:'))))) say(`policy set ${s.name}`, 'identity_sources must be a list like ["internal", "ldap:Corp AD"]');
+  }
   for (const r of body.policy_rules ?? []) validateBlock(r.conditions ?? { items: [] }).forEach((text) => say(`rule ${r.policy_set} / ${r.name}`, text));
   return problems;
 }

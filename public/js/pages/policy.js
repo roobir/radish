@@ -35,15 +35,16 @@ export async function render(main, ctx) {
       h('td', {}, names.radius(rule.radius_profile_id) || h('span', { class: 'muted' }, 'None')),
       h('td', {}, names.shell(rule.shell_profile_id) || h('span', { class: 'muted' }, 'None'),
         rule.command_set_id ? h('div', { class: 'help' }, `Commands: ${names.commands(rule.command_set_id)}`) : null),
+      h('td', {}, names.oidc(rule.oidc_profile_id) || h('span', { class: 'muted' }, 'None')),
       h('td', { class: 'num' }, rule.hits),
       h('td', { class: 'actions', onClick: (e) => e.stopPropagation() }, arrows('policy_rules', rules, index)));
   }
 
   async function load() {
     try {
-      const [{ items: sets }, radius, shell, commands] = await Promise.all(['policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets'].map((r) => get(`/api/r/${r}`)));
+      const [{ items: sets }, radius, shell, commands, oidc] = await Promise.all(['policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets', 'oidc_profiles'].map((r) => get(`/api/r/${r}`)));
       const lookup = (items) => (id) => items.items.find((i) => i.id === id)?.name ?? '';
-      const names = { radius: lookup(radius), shell: lookup(shell), commands: lookup(commands) };
+      const names = { radius: lookup(radius), shell: lookup(shell), commands: lookup(commands), oidc: lookup(oidc) };
       const panels = await Promise.all(sets.map(async (set, index) => {
         const { items: rules } = await get(`/api/r/policy_rules?policy_set_id=${set.id}`);
         const networkAccess = !set.conditions.items.length || set.conditions.items.some((i) => String(i.value).includes('network-access'));
@@ -61,9 +62,9 @@ export async function render(main, ctx) {
               h('dt', {}, 'Identity sources'), h('dd', {}, cellValue(setFields.identity_sources, set.identity_sources)),
               networkAccess ? [h('dt', {}, 'Unknown MAB endpoint'), h('dd', {}, set.unknown_endpoint === 'continue' ? 'Continue to rules' : 'Reject')] : null)),
           h('div', { class: 'table-wrap' }, h('table', { class: 'rule-list' },
-            h('thead', {}, h('tr', {}, ['#', 'On', 'Rule', 'Conditions', 'RADIUS result', 'TACACS+ result', 'Hits', ''].map((c) => h('th', {}, c)))),
+            h('thead', {}, h('tr', {}, ['#', 'On', 'Rule', 'Conditions', 'RADIUS result', 'TACACS+ result', 'App result (OIDC)', 'Hits', ''].map((c) => h('th', {}, c)))),
             h('tbody', {}, rules.length ? rules.map((rule, i) => ruleRow(set, rules, rule, i, names))
-              : h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No rules yet, so every request that reaches this set is rejected.'))))));
+              : h('tr', {}, h('td', { colspan: 9, class: 'empty' }, 'No rules yet, so every request that reaches this set is rejected.'))))));
       }));
       clear(list).append(...(panels.length ? panels : [h('div', { class: 'panel empty' }, 'No policy sets yet. Create one to start authorizing requests.')]));
     } catch (error) { fail(error); }

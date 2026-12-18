@@ -1,0 +1,35 @@
+/* Radish single sign-on page: the console's night palette on one card. System fonts only, since
+   the OIDC-only listener serves nothing outside /oidc/. */
+:root {
+  --bg: #06090d; --surface: #0a0f14; --line: #21262d; --line-strong: #30363d; --text: #e6edf3; --muted: #8b949e;
+  --green: #27c93f; --green-ink: #03140a; --radish: #ff2e88; --fail: #f85149; --info: #58a6ff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(1200px 600px at 50% -10%, rgba(255, 46, 136, 0.10), transparent 60%), var(--bg);
+  color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+.card { width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 28px; }
+.brand { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; }
+.brand img { width: 40px; height: 40px; }
+.brand strong { display: block; letter-spacing: 0.18em; }
+.brand small { color: var(--muted); }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.muted { color: var(--muted); margin: 0 0 18px; }
+label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; }
+input {
+  width: 100%; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--line-strong);
+  background: #070b10; color: var(--text); font: inherit;
+}
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+button, .button {
+  display: inline-block; width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: 4px; cursor: pointer;
+  background: var(--green); color: var(--green-ink); font: 600 15px/1.2 inherit; text-align: center; text-decoration: none;
+}
+button:disabled { opacity: 0.6; cursor: progress; }
+#message { padding: 10px 12px; border-radius: 4px; margin-bottom: 8px; border: 1px solid var(--line-strong); }
+#message.error { border-color: var(--fail); background: rgba(248, 81, 73, 0.10); }
+#message.info { border-color: var(--info); background: rgba(88, 166, 255, 0.10); }
+[hidden] { display: none !important; }

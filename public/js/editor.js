@@ -6,9 +6,9 @@ import { buildForm } from './form.js';
 import { icon } from './icons.js';
 
 export async function loadHelpers(schema) {
-  const [groups, policySets, radius, shell, commands] = await Promise.all(['identity_groups', 'policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets'].map((r) => get(`/api/r/${r}`)));
+  const [groups, policySets, radius, shell, commands, oidc] = await Promise.all(['identity_groups', 'policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets', 'oidc_profiles'].map((r) => get(`/api/r/${r}`)));
   return {
-    refs: { policy_sets: policySets.items, radius_profiles: radius.items, shell_profiles: shell.items, command_sets: commands.items },
+    refs: { policy_sets: policySets.items, radius_profiles: radius.items, shell_profiles: shell.items, command_sets: commands.items, oidc_profiles: oidc.items },
     suggestions: { identity_groups: groups.items.map((g) => g.name), identity_sources: schema.identitySources },
   };
 }
@@ -23,10 +23,12 @@ export async function editItem(resource, schema, item, onSaved, { preset = {}, c
   const save = async () => {
     try {
       const body = { ...form.read(), ...(preset.policy_set_id ? { policy_set_id: preset.policy_set_id } : {}) };
-      if (item?.id) await put(`/api/r/${resource}/${item.id}`, body); else await post(`/api/r/${resource}`, body);
+      const saved = item?.id ? await put(`/api/r/${resource}/${item.id}`, body) : await post(`/api/r/${resource}`, body);
       toast(`${nameOf(body) || definition.label} saved`, 'ok');
       close();
       onSaved();
+      // A new confidential application gets its secret straight away, shown once.
+      if (resource === 'oidc_clients' && !item?.id && !saved.public_client) (await import('./pages/oidc-info.js')).newClientSecret(saved, onSaved);
     } catch (error) { fail(error); }
   };
   const remove = async () => {

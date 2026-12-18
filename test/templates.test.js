@@ -43,16 +43,16 @@ test('seeds link every rule to existing results', () => {
     seed(db, mode);
     const rules = db.all('SELECT * FROM policy_rules');
     assert.ok(rules.length > 0);
-    for (const rule of rules) assert.ok(rule.radius_profile_id || rule.shell_profile_id, `${mode}: rule ${rule.name} has no result`);
+    for (const rule of rules) assert.ok(rule.radius_profile_id || rule.shell_profile_id || rule.oidc_profile_id, `${mode}: rule ${rule.name} has no result`);
     assert.equal(seed(db, mode), false, 'seeding runs only once');
   }
 });
 
 test('every seed plan references profiles that exist in the library', async () => {
   const { SEED_PLANS } = await import('../src/seed-plans.js');
-  const names = new Set(LIBRARY.flatMap((t) => [...t.radiusProfiles, ...t.shellProfiles, ...t.commandSets].map((p) => p.name)));
+  const names = new Set(LIBRARY.flatMap((t) => [...t.radiusProfiles, ...t.shellProfiles, ...t.commandSets, ...(t.oidcProfiles ?? [])].map((p) => p.name)));
   for (const [mode, plan] of Object.entries(SEED_PLANS)) {
-    for (const set of plan.sets) for (const rule of set.rules) for (const name of [rule.radius, rule.shell, rule.commands].filter(Boolean)) {
+    for (const set of plan.sets) for (const rule of set.rules) for (const name of [rule.radius, rule.shell, rule.commands, rule.oidc].filter(Boolean)) {
       assert.ok(names.has(name), `${mode} / ${set.name} / ${rule.name}: unknown profile '${name}'`);
     }
   }
@@ -77,9 +77,9 @@ test('every suggested policy returns profiles of its own platform, and its group
   for (const [key, policy] of Object.entries(POLICIES)) {
     const template = LIBRARY.find((t) => t.key === key);
     assert.ok(template, `policy for unknown device type ${key}`);
-    const own = new Set([...template.radiusProfiles, ...template.shellProfiles, ...template.commandSets].map((p) => p.name));
+    const own = new Set([...template.radiusProfiles, ...template.shellProfiles, ...template.commandSets, ...(template.oidcProfiles ?? [])].map((p) => p.name));
     for (const rule of policy.rules) {
-      for (const name of [rule.radius, rule.shell, rule.commands].filter(Boolean)) assert.ok(own.has(name), `${key} / ${rule.name}: '${name}' is not a ${key} profile`);
+      for (const name of [rule.radius, rule.shell, rule.commands, rule.oidc].filter(Boolean)) assert.ok(own.has(name), `${key} / ${rule.name}: '${name}' is not a ${key} profile`);
       if (rule.group) assert.ok(GROUP_DESCRIPTIONS[rule.group], `${key}: group ${rule.group} has no description`);
     }
   }

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Sign in · Radish</title>
+  <link rel="icon" href="/oidc/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/oidc/login.css">
+  <script type="module" src="/oidc/login.js"></script>
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><img src="/oidc/icon.svg" alt=""><div><strong>RADISH</strong><small>single sign-on</small></div></div>
+    <h1 id="title">Sign in</h1>
+    <p id="subtitle" class="muted">Use your usual user name and password.</p>
+    <div id="message" role="alert" hidden></div>
+    <form id="form" method="post" action="/oidc/login" hidden>
+      <label for="username">User name</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button id="submit" type="submit">Sign in</button>
+    </form>
+    <p id="back" hidden><a id="back-link" class="button" href="/">Return to the application</a></p>
+  </main>
+</body>
+</html>

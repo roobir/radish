@@ -11,7 +11,7 @@ import { SEED_PLANS } from './seed-plans.js';
 
 const json = (value) => JSON.stringify(value);
 const when = (items) => json({ match: 'all', items: items.map(([attr, op, value]) => ({ attr, op, value })) });
-const DENY = { radius: 'DenyAccess', shell: 'DenyAccess (TACACS+)' };
+const DENY = { radius: 'DenyAccess', shell: 'DenyAccess (TACACS+)', oidc: 'DenyAccess (OIDC)' };
 // Vendor-specific sets first (they never overlap), broad sets after them, Default last; this also
 // keeps sets added to an existing system ahead of its broader ones.
 const positionOf = (set, index) => (set.name === 'Default' ? 1000 : set.when.some(([attr]) => attr === 'device.vendor') ? index + 1 : 500 + index * 10);
@@ -35,18 +35,20 @@ export function addPlan(db, mode) {
   {
     const t = now();
     const existing = (sql) => Object.fromEntries(db.all(sql).map((r) => [r.name, r.id]));
-    const ids = { radius: existing('SELECT id, name FROM radius_profiles'), shell: existing('SELECT id, name FROM shell_profiles'), commands: existing('SELECT id, name FROM command_sets') };
+    const ids = { radius: existing('SELECT id, name FROM radius_profiles'), shell: existing('SELECT id, name FROM shell_profiles'), commands: existing('SELECT id, name FROM command_sets'), oidc: existing('SELECT id, name FROM oidc_profiles') };
     const addRadius = (p, vendor) => { if (ids.radius[p.name]) return; added.profiles += 1; ids.radius[p.name] = Number(db.run('INSERT INTO radius_profiles (name, vendor, decision, attributes, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', p.name, vendor, p.decision ?? 'accept', json(p.attributes), p.description ?? '', t, t).lastInsertRowid); };
     const addShell = (p, vendor) => { if (ids.shell[p.name]) return; added.profiles += 1; ids.shell[p.name] = Number(db.run('INSERT INTO shell_profiles (name, vendor, decision, default_priv, max_priv, attributes, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', p.name, vendor, p.decision ?? 'accept', p.default_priv, p.max_priv, json(p.attributes), p.description ?? '', t, t).lastInsertRowid); };
     const addCommands = (c) => { if (ids.commands[c.name]) return; added.profiles += 1; ids.commands[c.name] = Number(db.run('INSERT INTO command_sets (name, default_action, rules, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', c.name, c.default_action, json(c.rules), c.description ?? '', t, t).lastInsertRowid); };
+    const addOidc = (p, vendor) => { if (ids.oidc[p.name]) return; added.profiles += 1; ids.oidc[p.name] = Number(db.run('INSERT INTO oidc_profiles (name, vendor, decision, roles, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', p.name, vendor, p.decision ?? 'accept', json(p.roles), p.description ?? '', t, t).lastInsertRowid); };
     const vendorOf = (entry) => (entry.key === 'network-access' ? 'generic' : entry.key);
 
     // Profiles: everything for the lab, otherwise only what the plan's rules reference (+ deny).
-    const wanted = new Set([DENY.radius, DENY.shell, ...plan.sets.flatMap((s) => s.rules.flatMap((r) => [r.radius, r.shell, r.commands])).filter(Boolean)]);
+    const wanted = new Set([DENY.radius, DENY.shell, DENY.oidc, ...plan.sets.flatMap((s) => s.rules.flatMap((r) => [r.radius, r.shell, r.commands, r.oidc])).filter(Boolean)]);
     for (const entry of LIBRARY) {
       for (const p of entry.radiusProfiles) if (plan.allProfiles || wanted.has(p.name)) addRadius(p, vendorOf(entry));
       for (const p of entry.shellProfiles) if (plan.allProfiles || wanted.has(p.name)) addShell(p, vendorOf(entry));
       for (const c of entry.commandSets) if (plan.allProfiles || wanted.has(c.name)) addCommands(c);
+      for (const p of entry.oidcProfiles ?? []) if (plan.allProfiles || wanted.has(p.name)) addOidc(p, entry.key);
     }
     for (const [name, kind, description] of plan.groups) added.groups += Number(db.run('INSERT OR IGNORE INTO identity_groups (name, kind, description) VALUES (?, ?, ?)', name, kind, description).changes);
 
@@ -56,9 +58,9 @@ export function addPlan(db, mode) {
       const setId = Number(db.run('INSERT INTO policy_sets (name, position, conditions, identity_sources, unknown_endpoint, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         set.name, positionOf(set, index), when(set.when), json(['internal']), set.unknownEndpoint ?? 'reject', set.description, t, t).lastInsertRowid);
       [...set.rules, { name: 'Default', ...DENY }].forEach((rule, position) => db.run(
-        'INSERT INTO policy_rules (policy_set_id, name, position, conditions, radius_profile_id, shell_profile_id, command_set_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO policy_rules (policy_set_id, name, position, conditions, radius_profile_id, shell_profile_id, command_set_id, oidc_profile_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         setId, rule.name, rule.name === 'Default' ? 1000 : (position + 1) * 10, when(rule.when ?? (rule.group ? [['identity.groups', 'equals', rule.group], ...(rule.also ?? [])] : [])),
-        ids.radius[rule.radius] ?? null, ids.shell[rule.shell] ?? null, ids.commands[rule.commands] ?? null, t, t));
+        ids.radius[rule.radius] ?? null, ids.shell[rule.shell] ?? null, ids.commands[rule.commands] ?? null, ids.oidc[rule.oidc] ?? null, t, t));
     });
   }
   return added;

@@ -1,4 +1,4 @@
-// Live logs: every RADIUS and TACACS+ decision as it happens (server-sent events), with filters,
+// Live logs: every RADIUS, TACACS+ and OIDC decision as it happens (server-sent events), with filters,
 // pause, CSV export and a detail drawer showing each policy step and the attributes exchanged.
 import { get } from '../api.js';
 import { h, clear, pageHead, outcomeBadge, time, fail, download, kindLabel } from '../dom.js';
@@ -13,7 +13,7 @@ function drawer(entry, onClose) {
   const box = h('aside', { class: 'drawer', role: 'dialog', 'aria-label': 'Log details' },
     h('div', { class: 'row' }, outcomeBadge(entry.outcome), h('h2', { style: 'margin:0' }, `${entry.protocol.toUpperCase()} ${entry.kind}`), h('span', { class: 'spacer' }), h('button', { class: 'small', onClick: close }, 'Close')),
     h('h3', { style: 'margin-top:16px' }, 'Overview'),
-    kv([['Time', time(entry.ts)], ['User', entry.username], ['Device', `${entry.device} (${entry.device_ip})`], ['Endpoint / client', entry.endpoint],
+    kv([['Time', time(entry.ts)], ['User', entry.username], [entry.protocol === 'oidc' ? 'Application' : 'Device', entry.device_ip ? `${entry.device} (${entry.device_ip})` : entry.device], ['Endpoint / client', entry.endpoint],
       ['Method', detail.method], ['Service', detail.service], ['Policy set', entry.policy_set], ['Rule', entry.rule], ['Result', entry.profile],
       ['Identity source', entry.identity_source], ['Reason', entry.reason], ['Duration', `${entry.duration_ms} ms`]]),
     detail.steps?.length ? [h('h3', { style: 'margin-top:16px' }, 'Steps'), h('ol', { class: 'steps' }, detail.steps.map((s) => h('li', {}, s)))] : null,
@@ -25,11 +25,11 @@ function drawer(entry, onClose) {
 }
 
 export async function render(main, ctx) {
-  const { items: deviceList } = await get('/api/r/devices');
-  const filters = { protocol: h('select', { 'aria-label': 'Protocol' }, ['', 'radius', 'tacacs'].map((v) => h('option', { value: v }, v || 'All protocols'))),
+  const [{ items: deviceList }, { items: apps }] = await Promise.all([get('/api/r/devices'), get('/api/r/oidc_clients')]);
+  const filters = { protocol: h('select', { 'aria-label': 'Protocol' }, [['', 'All protocols'], ['radius', 'RADIUS'], ['tacacs', 'TACACS+'], ['oidc', 'OIDC']].map(([v, text]) => h('option', { value: v }, text))),
     outcome: h('select', { 'aria-label': 'Outcome' }, ['', 'pass', 'fail', 'info'].map((v) => h('option', { value: v }, v || 'All outcomes'))),
-    kind: h('select', { 'aria-label': 'Kind' }, ['', 'authentication', 'authorization', 'command', 'accounting', 'coa', 'connection'].map((v) => h('option', { value: v }, v || 'All kinds'))),
-    device: h('select', { 'aria-label': 'Device' }, h('option', { value: '' }, 'All devices'), deviceList.map((d) => h('option', { value: d.name }, d.name))),
+    kind: h('select', { 'aria-label': 'Kind' }, ['', 'authentication', 'authorization', 'command', 'accounting', 'coa', 'connection', 'sso', 'token', 'refresh', 'logout'].map((v) => h('option', { value: v }, v || 'All kinds'))),
+    device: h('select', { 'aria-label': 'Device' }, h('option', { value: '' }, 'All devices and apps'), [...deviceList, ...apps].map((d) => h('option', { value: d.name }, d.name))),
     since: h('select', { 'aria-label': 'Time range' }, [['', 'Any time'], ['15', 'Last 15 minutes'], ['60', 'Last hour'], ['1440', 'Last 24 hours'], ['10080', 'Last 7 days']].map(([v, t]) => h('option', { value: v }, t))),
     search: h('input', { type: 'search', placeholder: 'Search user, MAC, device, reason', 'aria-label': 'Search' }) };
   for (const [key, el] of Object.entries(filters)) if (ctx.query?.[key]) el.value = ctx.query[key];
@@ -69,7 +69,7 @@ export async function render(main, ctx) {
   Object.values(filters).forEach((el) => el.addEventListener('change', reload));
   filters.search.addEventListener('keydown', (e) => { if (e.key === 'Enter') reload(); });
 
-  main.append(pageHead('Live logs', 'RADIUS and TACACS+ decisions, commands and accounting. Click a row for the full trace.', status, pause,
+  main.append(pageHead('Live logs', 'RADIUS, TACACS+ and OIDC decisions, commands and accounting. Click a row for the full trace.', status, pause,
     h('button', { onClick: () => download(`/api/logs/export.csv?${query()}`) }, 'Export CSV')),
   h('div', { class: 'toolbar' }, Object.values(filters)),
   h('div', { class: 'panel flush table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Time', 'Result', 'Type', 'User', 'Device', 'Endpoint / client', 'Policy', 'Profile', 'Reason'].map((c) => h('th', {}, c)))), body)));

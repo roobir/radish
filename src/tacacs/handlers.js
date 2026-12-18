@@ -40,7 +40,7 @@ export function createTacacsHandlers({ engine, identity, logs }) {
       }
       const maxPriv = decision.shellProfile?.max_priv ?? 0;
       const privOk = request.privLvl <= maxPriv;
-      const reason = !ok ? decision.reason || 'Enable password wrong' : privOk ? '' : `Requested privilege ${request.privLvl} exceeds the shell profile maximum ${maxPriv}`;
+      const reason = !ok ? decision.reason || (enable.locked ? 'Account is locked after repeated wrong passwords' : 'Enable password wrong') : privOk ? '' : `Requested privilege ${request.privLvl} exceeds the shell profile maximum ${maxPriv}`;
       const pass = ok && privOk;
       decision.steps.push(pass ? `Enable to privilege ${request.privLvl} granted` : `Enable refused: ${reason}`);
       log('authentication', pass ? 'pass' : 'fail', device, request, decision, started, { reason, request: { service, method } });

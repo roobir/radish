@@ -12,6 +12,10 @@ export function parseTrustedProxies(text = '') {
   return entries;
 }
 
+// True when the request's socket peer is a trusted proxy, so its X-Forwarded-* headers count.
+export const createTrustCheck = (trustedProxies = []) => (request) =>
+  trustedProxies.some((entry) => contains(entry, cleanIp(request.socket?.remoteAddress)));
+
 export function createClientIp(trustedProxies = []) {
   const trusted = (ip) => trustedProxies.some((entry) => contains(entry, ip));
 

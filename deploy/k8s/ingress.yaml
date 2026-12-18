@@ -1,4 +1,6 @@
 # GUI ingress. Set your host and ingress class; terminate TLS here (cert-manager or a default cert).
+# /oidc and /.well-known go to the OIDC-only listener (8081), which serves nothing of the admin GUI.
+# To publish only single sign-on on another host, give that host just these two paths.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -9,6 +11,14 @@ spec:
     - host: radish.example.com
       http:
         paths:
+          - path: /oidc
+            pathType: Prefix
+            backend:
+              service: {name: radish, port: {number: 8081}}
+          - path: /.well-known
+            pathType: Prefix
+            backend:
+              service: {name: radish, port: {number: 8081}}
           - path: /
             pathType: Prefix
             backend:

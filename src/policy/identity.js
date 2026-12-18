@@ -41,7 +41,7 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
     }
     if (verify && !dryRun) db.run('UPDATE users SET failed_count = 0, locked_until = NULL, last_auth_at = ? WHERE id = ?', stamp, user.id);
     steps.push(verify ? 'Internal Users: password verified' : 'Internal Users: user found');
-    return { status: 'ok', source: 'internal', groups, user };
+    return { status: 'ok', source: 'internal', groups, user, person: { username: user.username, uuid: user.uuid, email: user.email, name: user.display_name } };
   }
 
   async function directory(name, username, password, verify, steps) {
@@ -49,14 +49,15 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
     if (!source) { steps.push(`LDAP '${name}': source missing or disabled, skipped`); return { status: 'not_found' }; }
     const cacheKey = `${name}\n${username.toLowerCase()}`;
     const cached = groupCache.get(cacheKey);
-    if (!verify && cached && cached.expires > Date.now()) { steps.push(`LDAP '${name}': groups from cache`); return { status: 'ok', source: `ldap:${name}`, groups: cached.groups }; }
+    if (!verify && cached && cached.expires > Date.now()) { steps.push(`LDAP '${name}': groups from cache`); return { status: 'ok', source: `ldap:${name}`, groups: cached.groups, person: cached.person }; }
     try {
       const result = await ldapLookup(source, username, verify ? password ?? '' : null);
       if (!result.found) { steps.push(`LDAP '${name}': ${result.error ?? 'user not found'}`); return { status: 'not_found' }; }
-      groupCache.set(cacheKey, { groups: result.groups, expires: Date.now() + GROUP_CACHE_MS });
+      const person = { username, email: result.email ?? '', name: result.displayName ?? '' };
+      groupCache.set(cacheKey, { groups: result.groups, person, expires: Date.now() + GROUP_CACHE_MS });
       if (verify && !result.passwordOk) { steps.push(`LDAP '${name}': bind as ${result.dn} failed (wrong password)`); return { status: 'bad_password', source: `ldap:${name}`, groups: result.groups }; }
       steps.push(`LDAP '${name}': ${verify ? 'bind succeeded' : 'user found'} for ${result.dn} (${result.groups.length} groups)`);
-      return { status: 'ok', source: `ldap:${name}`, groups: result.groups, dn: result.dn };
+      return { status: 'ok', source: `ldap:${name}`, groups: result.groups, dn: result.dn, person };
     } catch (error) {
       steps.push(`LDAP '${name}': ${error.message}`);
       return { status: 'error', source: `ldap:${name}`, error: error.message };
@@ -92,10 +93,22 @@ export function createIdentity({ db, box, ldapLookup = lookupUser, lockout = () 
     return { ntHash: box.decrypt(user.nt_hash_enc) };
   }
 
+  // TACACS+ enable. Wrong enable passwords count toward the same lockout as wrong login
+  // passwords; without that, anyone with a device login could guess enable passwords forever.
   function checkEnable(username, password) {
     const user = db.get('SELECT * FROM users WHERE username = ? AND enabled = 1', username);
     if (!user) return { known: false, ok: false };
-    return { known: true, ok: verifyPassword(password ?? '', user.enable_hash || user.password_hash) };
+    const stamp = new Date().toISOString();
+    if (user.locked_until && user.locked_until > stamp) return { known: true, ok: false, locked: true };
+    const ok = verifyPassword(password ?? '', user.enable_hash || user.password_hash);
+    if (ok) db.run('UPDATE users SET failed_count = 0, locked_until = NULL WHERE id = ?', user.id);
+    else {
+      const { attempts = 5, minutes = 15 } = lockout();
+      const failures = user.failed_count + 1;
+      const locks = attempts > 0 && failures >= attempts;
+      db.run('UPDATE users SET failed_count = ?, locked_until = ? WHERE id = ?', locks ? 0 : failures, locks ? new Date(Date.now() + minutes * 60_000).toISOString() : null, user.id);
+    }
+    return { known: true, ok };
   }
 
   return { authenticate, endpoint, innerCredentials, checkEnable, clearCache: () => groupCache.clear() };
