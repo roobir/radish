@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#run-with-docker">Run it</a> ·
+  <a href="#install-in-5-minutes">Install</a> ·
   <a href="#a-tour">Tour</a> ·
   <a href="#what-it-does">Features</a> ·
   <a href="#how-it-fits-together">Architecture</a> ·
@@ -43,10 +43,50 @@ devices and users and a live stream of logins (`cd demo && npm install && npm ru
 <td width="50%"><b>Policy sets</b>: when each set applies, its rules top-down, what they return and how often they hit<br><img src="docs/media/policy.gif" alt="Policy sets with their authorization rules and hit counts"></td>
 </tr>
 <tr>
-<td><b>Device types</b>: per platform a guide, role profiles, the policies that cover it (or a suggested one, one click) and the device configuration<br><img src="docs/media/device-types.gif" alt="The F5 BIG-IP device type: guide, roles, policy and device configuration tabs"></td>
+<td><b>Device types</b>: per platform or application a guide that fills itself in, role profiles, the policies that cover it (or a suggested one, one click)<br><img src="docs/media/device-types.gif" alt="The device type catalogue down to Applications (OIDC), then the Jenkins guide filled in, its roles and policy"></td>
 <td><b>Policy simulator</b>: what would happen to this user on that device, without touching a device<br><img src="docs/media/simulator.gif" alt="Simulating a RADIUS login for a user on an F5 device"></td>
 </tr>
+<tr>
+<td colspan="2"><b>Single sign-on (OIDC)</b>: Jenkins sends the browser to Radish, the person signs in, the policy picks their role; Live logs shows every step and the role issued<br><img src="docs/media/single-sign-on.gif" alt="The Applications page, the Radish sign-in page for Jenkins, the return to the app, then the sign-in in Live logs with its policy steps and roles"></td>
+</tr>
 </table>
+
+## Install in 5 minutes
+
+You need Docker or Podman; nothing else. Everything Radish keeps (database, generated encryption
+key, certificates) lives in the `radish-data` volume.
+
+**1. Run it**
+
+```bash
+docker run -d --name radish --read-only --tmpfs /tmp --restart unless-stopped \
+  -e RADISH_SECURE_COOKIES=false \
+  -p 8080:8080 -p 8081:8081 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
+  -v radish-data:/data ghcr.io/roobir/radish:0.2.1
+docker logs radish 2>&1 | grep "setup token"
+```
+
+`podman` works with the same command. `RADISH_SECURE_COOKIES=false` lets you sign in over plain
+`http://`; put Radish behind TLS and remove it for real use.
+
+**2. Sign in.** Open `http://<host>:8080`, paste the setup token, create your administrator.
+
+**3. Connect your first device** (an F5, a firewall, a switch, a Linux server…)
+1. *Work Centers › Device types* › your platform › **Policy** › **Create policy set**.
+2. *Work Centers › Network devices* › **New**: its IP, the device type, a RADIUS shared secret.
+3. *Identities › Internal users* › **New**: a user in one of the policy's groups (or add your AD under *AD / LDAP*).
+4. Back in the device type's **Guide**: type the Radish address and the secret into the boxes,
+   copy the filled-in block onto the device.
+5. Log in to the device and watch it in *Operations › Live logs*.
+
+**4. Connect a web application (optional)**: *Work Centers › Applications (OIDC)* › **New**, then
+follow *Device types › Jenkins*, *Forgejo* or *Other OIDC application*.
+
+**5. Upgrade**: run the same command with the new tag, after `docker rm -f radish`. The volume
+keeps everything.
+
+More: a RHEL 9, Ubuntu or Debian host with Podman Quadlet or Docker in
+[docs/install-linux.md](docs/install-linux.md), Kubernetes in [Deploy on Kubernetes](#deploy-on-kubernetes).
 
 ## What it does
 
@@ -169,15 +209,18 @@ them; FreeRADIUS itself is tracked by its pinned version in the `Dockerfile`.
 
 ## Run with Docker
 
+For production, create the encryption key once and keep it outside the container, so a restored
+volume or a new host can still read every stored secret:
+
 ```bash
-docker run -d --name radish --read-only --tmpfs /tmp \
-  -e RADISH_SECRET_KEY="$(openssl rand -hex 32)" -e RADISH_SECURE_COOKIES=false \
+openssl rand -hex 32 > radish.key && chmod 600 radish.key      # once; back it up
+docker run -d --name radish --read-only --tmpfs /tmp --restart unless-stopped \
+  -e RADISH_SECRET_KEY="$(cat radish.key)" -e RADISH_OIDC_ISSUER=https://radish.example.com \
   -p 8080:8080 -p 8081:8081 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
   -v radish-data:/data ghcr.io/roobir/radish:0.2.1
-docker logs radish | grep "setup token"      # one-time token for the first sign-in
 ```
 
-Keep the `RADISH_SECRET_KEY` you choose: it decrypts every stored shared secret. Put the GUI behind
+Always start it with the same key: it decrypts every stored shared secret. Put the GUI behind
 TLS and drop `RADISH_SECURE_COOKIES=false` in production. Port 8081 is the OpenID Connect provider
 (single sign-on for Jenkins, Forgejo and other web apps): publish it, keep 8080 (the admin GUI) private.
 

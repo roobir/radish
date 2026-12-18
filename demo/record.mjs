@@ -26,11 +26,34 @@ const SCENES = {
     await page.mouse.wheel(0, 500); await pause(page, 1800);
     await page.mouse.wheel(0, 500); await pause(page, 1500);
   },
+  // The catalogue down to the Applications (OIDC) category, then the Jenkins guide filled in.
   async 'device-types'(page) {
-    await page.goto('/#/devicetypes'); await pause(page, 1800);
-    await page.getByText('F5 BIG-IP', { exact: true }).first().click(); await pause(page, 2000);
-    await page.mouse.wheel(0, 500); await pause(page, 1500);
-    for (const tab of ['Roles', 'Policy', 'Device configuration']) { await page.getByRole('tab', { name: tab }).click(); await pause(page, 2200); }
+    await page.goto('/#/devicetypes'); await pause(page, 1400);
+    // Jumps, not smooth scrolls: every scrolled frame differs and the GIF size doubles.
+    await page.getByText('Applications (OIDC)', { exact: true }).first().evaluate((el) => el.scrollIntoView({ block: 'center' })); await pause(page, 2200);
+    await page.getByText('Jenkins', { exact: true }).first().click(); await pause(page, 1800);
+    await page.locator('#gf-issuer').pressSequentially('https://sso.example.com', { delay: 35 });
+    await page.locator('#gf-appUrl').pressSequentially('https://jenkins.example.com', { delay: 35 });
+    await page.locator('#gf-clientId').pressSequentially('jenkins', { delay: 60 }); await pause(page, 500);
+    await page.locator('pre.snippet').first().evaluate((el) => el.scrollIntoView({ block: 'start' })); await pause(page, 3200);
+    await page.evaluate(() => window.scrollTo({ top: 0 })); await pause(page, 900);
+    for (const tab of ['Roles', 'Policy']) { await page.getByRole('tab', { name: tab }).click(); await pause(page, 2300); }
+  },
+  // Single sign-on: the applications, Radish's sign-in page for Jenkins, back at the app (a plain
+  // stand-in page for jenkins.example.com), then the sign-in in Live logs with the role returned.
+  async 'single-sign-on'(page, world) {
+    await page.route('https://jenkins.example.com/**', (route) => route.fulfill({ contentType: 'text/html',
+      body: '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#f4f4f4;font:20px system-ui;color:#222"><div>jenkins.example.com<br><b>Signed in with Radish</b></div></body>' }));
+    await page.goto('/#/r/oidc_clients'); await pause(page, 2400);
+    const query = new URLSearchParams({ response_type: 'code', client_id: 'jenkins', redirect_uri: 'https://jenkins.example.com/securityRealm/finishLogin', scope: 'openid profile email groups', state: 'tour',
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256' });
+    await page.goto(`${world.oidcBase}/oidc/authorize?${query}`); await pause(page, 1200);
+    await page.locator('#username').pressSequentially('ana', { delay: 110 });
+    await page.locator('#password').pressSequentially('Demo-Password-1', { delay: 45 }); await pause(page, 400);
+    await page.getByRole('button', { name: 'Sign in' }).click(); await pause(page, 1800);
+    await page.goto('/#/logs?protocol=oidc&kind=authentication&search=ana'); await pause(page, 1600);
+    // The row of ana's own sign-in ("ana" alone: the search also matches dana).
+    await page.locator('tbody tr.clickable').filter({ has: page.locator('td:nth-child(4)', { hasText: /^ana$/ }) }).first().click(); await pause(page, 4000);
   },
   async simulator(page) {
     await page.goto('/#/simulate'); await pause(page, 1200);
@@ -48,10 +71,12 @@ const POINTER = () => document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('mousemove', (e) => { dot.style.left = `${e.clientX}px`; dot.style.top = `${e.clientY}px`; }, true);
 });
 
-function toGif(video, name) {
-  const filter = 'fps=12,scale=1024:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
+// seconds: how long the scene ran. Closing a context can take far longer than the scene (a
+// live-log stream still open), and the video would record that wait as a frozen frame.
+function toGif(video, name, seconds) {
+  const filter = 'fps=10,scale=1024:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
   const gif = path.join(OUT, `${name}.gif`);
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', '0.6', '-i', video, '-vf', filter, gif]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', '0.6', '-t', String(Math.max(seconds - 0.4, 1)), '-i', video, '-vf', filter, gif]);
   console.log(`${name}: ${gif} (${(fs.statSync(gif).size / 1e6).toFixed(1)} MB)`);
 }
 
@@ -71,10 +96,12 @@ try {
     const context = await browser.newContext({ baseURL: world.base, viewport: SIZE, storageState, recordVideo: { dir: TMP, size: SIZE } });
     await context.addInitScript(POINTER);
     const page = await context.newPage();
-    await scene(page);
+    const started = Date.now();
+    await scene(page, world);
+    const seconds = (Date.now() - started) / 1000;
     const video = await page.video().path();
     await context.close();
-    toGif(video, name);
+    toGif(video, name, seconds);
   }
 } finally {
   await browser.close();
