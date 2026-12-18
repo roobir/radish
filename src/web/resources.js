@@ -37,7 +37,7 @@ export function resourceDefinitions() {
         { name: 'uuid', type: 'readonly', label: 'User ID', help: 'Stable identifier, set by Radish and never changed, also when the user name changes.' },
         { name: 'password', type: 'password', column: 'password_hash', label: 'Password', min: 8, requiredOnCreate: true },
         { name: 'enable_password', type: 'password', column: 'enable_hash', label: 'Enable password (TACACS+)', min: 8, help: 'Empty = the login password also works for enable' },
-        { name: 'groups', type: 'list', label: 'Identity groups', optionsFrom: 'identity_groups' },
+        { name: 'groups', type: 'list', label: 'Identity groups', optionsFrom: 'user_groups' },
         { name: 'allow_peap', type: 'bool', label: 'Allow PEAP-MSCHAPv2 (stores an encrypted NT hash)', default: false },
         { name: 'expires_at', type: 'text', label: 'Expires (YYYY-MM-DD, empty = never)', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' },
         { name: 'display_name', type: 'text', label: 'Display name', max: 128, pattern: '^[^\\x00-\\x1f]*$' },
@@ -48,7 +48,7 @@ export function resourceDefinitions() {
     endpoints: {
       table: 'endpoints', label: 'Endpoints (MAB)', singular: 'endpoint', listColumns: ['mac', 'group_name', 'enabled', 'last_seen_at'],
       fields: [{ name: 'mac', type: 'mac', label: 'MAC address', required: true },
-        { name: 'group_name', type: 'text', label: 'Endpoint group', max: 80, optionsFrom: 'identity_groups' }, ENABLED, DESCRIPTION],
+        { name: 'group_name', type: 'text', label: 'Endpoint group', max: 80, optionsFrom: 'endpoint_groups' }, ENABLED, DESCRIPTION],
     },
     ldap_sources: {
       table: 'ldap_sources', label: 'AD / LDAP sources', singular: 'AD / LDAP source', listColumns: ['name', 'url', 'base_dn', 'enabled'],

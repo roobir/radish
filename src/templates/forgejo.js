@@ -1,10 +1,12 @@
-// Forgejo (checked against v17.0.4 docs and source, December 2026). An "OpenID Connect"
-// authentication source (provider openidConnect) reads the roles claim as its group claim:
+// Forgejo (checked against the v15.0 LTS and v17.0.4 docs and source, December 2026). An
+// "OpenID Connect" authentication source (provider openidConnect) reads the roles claim as its group claim:
 // --admin-group and --restricted-group set those flags on every sign-in (and clear them when
 // the role is gone), and --group-team-map can put people in organisation teams.
 // Verified in the source: callback URL = ROOT_URL + user/oauth2/<source name, path-escaped>/
 // callback; Forgejo sends PKCE S256 to openidConnect sources; claims come from the ID token
 // merged with userinfo; a string group claim is split on commas, a list is used as it is.
+// [oauth2_client] USERNAME stays at its default, nickname: goth falls back from nickname to
+// preferred_username (what Radish sends). v15 has no USERNAME = preferred_username at all.
 // Rollback facts (source): a source still used by accounts cannot be deleted ("still in use");
 // the CLI cannot deactivate a source, the web UI can; local and linked accounts keep signing in
 // with their Forgejo password. The guide text lives in forgejo-guide.js.
@@ -44,10 +46,10 @@ export default {
     profile('Forgejo restricted', ['forgejo-restricted'], 'Restricted user: only sees what they are added to (--restricted-group forgejo-restricted)'),
   ],
   snippet: () => ({
-    oidc: `# 1. app.ini: create accounts on first sign-in, link existing ones by signing in once
+    oidc: `# 1. Optional, app.ini: only to create accounts automatically for people who have none yet.
+#    The defaults already link existing accounts (ACCOUNT_LINKING = login) and leave avatars alone.
 [oauth2_client]
 ENABLE_AUTO_REGISTRATION = true
-USERNAME = preferred_username
 ACCOUNT_LINKING = login
 UPDATE_AVATAR = false
 

@@ -1,5 +1,6 @@
 // Generic list page for every resource (#/r/<resource>): columns from the server schema, a
-// filter box, click a row to open it. Devices add "Last seen" and a Configuration action,
+// filter box, click a row to open it, click a column header to sort by it (the server already
+// returns names A-Z; the search text of each row is built once per load, not per keystroke). Devices add "Last seen" and a Configuration action,
 // LDAP sources a Test action, and bulk resources an Import CSV button.
 import { get } from './api.js';
 import { h, clear, fail, pageHead, badge, time } from './dom.js';
@@ -20,6 +21,16 @@ export function cellValue(field, value) {
   return String(value);
 }
 
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const sortValue = (column, item, labels = {}) => {
+  const value = item[column];
+  if (column === 'vendor' || column === 'app_type') return labels[value] ?? value ?? '';
+  if (Array.isArray(value)) return value.join(', ');
+  if (typeof value === 'boolean') return value ? '0' : '1';
+  if (value && typeof value === 'object') return value.items?.length ?? 0;
+  return value ?? '';
+};
+
 function cell(column, field, item, labels = {}) {
   if (column === 'vendor' || column === 'app_type') return labels[item[column]] ?? item[column];
   if (column === 'locked_until') return item.locked_until > new Date().toISOString() ? badge('Locked', 'fail') : '';
@@ -37,10 +48,26 @@ export async function render(main, ctx, [resource]) {
   const filter = h('input', { type: 'search', placeholder: `Filter ${definition.label.toLowerCase()}`, 'aria-label': 'Filter', value: ctx.query?.vendor ?? ctx.query?.q ?? '' });
   const table = h('div', { class: 'panel flush table-wrap' });
   let items = [];
+  let searchText = new Map();
+  const sort = { column: null, descending: false };
 
   const draw = () => {
     const needle = filter.value.trim().toLowerCase();
-    const shown = needle ? items.filter((item) => JSON.stringify(item).toLowerCase().includes(needle)) : items;
+    let shown = needle ? items.filter((item) => searchText.get(item).includes(needle)) : items;
+    if (sort.column) {
+      const value = (item) => sortValue(sort.column, item, ctx.schema.vendorLabels);
+      shown = [...shown].sort((a, b) => {
+        const [x, y] = [value(a), value(b)];
+        const order = typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
+        return sort.descending ? -order : order;
+      });
+    }
+    const header = (c) => {
+      const active = sort.column === c;
+      return h('th', { 'aria-sort': active ? (sort.descending ? 'descending' : 'ascending') : 'none' },
+        h('button', { class: 'th-sort', type: 'button', onClick: () => { sort.descending = active && !sort.descending; sort.column = c; draw(); } },
+          label(c), active ? (sort.descending ? ' ▼' : ' ▲') : ''));
+    };
     const open = (item) => editItem(resource, ctx.schema, item, load, { canWrite });
     const rows = shown.map((item) => h('tr', { class: 'clickable', tabindex: '0', onClick: () => open(item), onKeydown: (e) => { if (e.key === 'Enter') open(item); } },
       columns.map((c) => h('td', {}, cell(c, fields[c], item, ctx.schema.vendorLabels))),
@@ -49,12 +76,16 @@ export async function render(main, ctx, [resource]) {
         resource === 'ldap_sources' && canWrite ? h('button', { class: 'small', onClick: () => testLdap(item) }, 'Test') : null,
         resource === 'oidc_clients' && canWrite && !item.public_client ? h('button', { class: 'small', onClick: () => newClientSecret(item, load) }, 'New secret') : null)));
     const empty = items.length ? 'No match for this filter.' : canWrite ? `No ${definition.label.toLowerCase()} yet. Use New to add the first one.` : `No ${definition.label.toLowerCase()} yet.`;
-    clear(table).append(h('table', {}, h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, label(c))), h('th', {}, ''))),
+    clear(table).append(h('table', {}, h('thead', {}, h('tr', {}, columns.map(header), h('th', {}, ''))),
       h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: columns.length + 1, class: 'empty' }, empty)))));
   };
 
   async function load() {
-    try { items = (await get(`/api/r/${resource}`)).items; draw(); } catch (error) { fail(error); }
+    try {
+      items = (await get(`/api/r/${resource}`)).items;
+      searchText = new Map(items.map((item) => [item, JSON.stringify(item).toLowerCase()]));
+      draw();
+    } catch (error) { fail(error); }
   }
 
   filter.addEventListener('input', draw);

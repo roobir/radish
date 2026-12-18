@@ -20,6 +20,17 @@ export function registerTools(app, deps) {
     vendorLabels: Object.fromEntries(describeLibrary().map((t) => [t.key, t.label])),
   }));
 
+  // Everything the edit forms offer in their dropdowns, in one small request: names only, sorted
+  // case-insensitively, identity groups split by kind (a user's groups never list printers).
+  app.get('/api/options', requireRole('readonly'), () => {
+    const names = (table) => db.all(`SELECT id, name FROM ${table} ORDER BY name COLLATE NOCASE`);
+    const groups = (kind) => db.all('SELECT name FROM identity_groups WHERE kind = ? ORDER BY name COLLATE NOCASE', kind).map((row) => row.name);
+    return {
+      refs: Object.fromEntries(['policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets', 'oidc_profiles'].map((table) => [table, names(table)])),
+      suggestions: { user_groups: groups('user'), endpoint_groups: groups('endpoint'), identity_sources: ['internal', ...db.all('SELECT name FROM ldap_sources ORDER BY name COLLATE NOCASE').map((row) => `ldap:${row.name}`)] },
+    };
+  });
+
   // Dry run through the policy engine: nothing is logged, no lockout counter or rule hit changes,
   // no device needs to be online.
   app.post('/api/simulate', requireRole('operator'), async ({ body }) => {

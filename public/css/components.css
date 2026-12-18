@@ -96,3 +96,7 @@ dialog.modal::backdrop { background: rgba(3, 5, 8, 0.7); backdrop-filter: blur(2
 .toast { background: var(--surface-2); border: 1px solid var(--line-strong); padding: 10px 14px; border-radius: var(--radius-sm); max-width: 460px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .toast.error { border-color: rgba(248, 81, 73, 0.6); } .toast.ok { border-color: rgba(39, 201, 63, 0.55); }
 .rule-list td:first-child { width: 48px; color: var(--muted); font-family: var(--mono); }
+/* Sortable column headers on resource lists: look like the header text, act like a button. */
+.th-sort { all: unset; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+.th-sort:hover { color: var(--text); }
+.th-sort:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }

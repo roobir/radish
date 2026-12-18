@@ -2,6 +2,7 @@
 // header, accepts a file or pasted text, runs a dry run (validate only) or the real import.
 import { get, post } from './api.js';
 import { h, modal, toast } from './dom.js';
+import { invalidateHelpers } from './editor.js';
 
 export const CSV_RESOURCES = ['users', 'endpoints', 'devices', 'identity_groups'];
 
@@ -17,7 +18,7 @@ export async function openCsvImport(resource, label, onDone) {
     try {
       const result = await post(`/api/import/csv/${resource}`, { csv: text.value, dryRun });
       output.textContent = `${dryRun ? 'Dry run OK' : 'Imported'}: ${result.created} new, ${result.updated} updated.`;
-      if (!dryRun) { toast(output.textContent, 'ok'); close(); onDone(); }
+      if (!dryRun) { invalidateHelpers(); toast(output.textContent, 'ok'); close(); onDone(); }
     } catch (error) {
       const lines = (error.data?.details ?? []).slice(0, 8).map((p) => `line ${p.line}: ${p.errors.join('; ')}`);
       output.replaceChildren(error.message, ...lines.map((line) => h('div', {}, line)));

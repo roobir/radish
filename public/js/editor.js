@@ -5,12 +5,13 @@ import { h, fail, toast, modal, confirmAction } from './dom.js';
 import { buildForm } from './form.js';
 import { icon } from './icons.js';
 
-export async function loadHelpers(schema) {
-  const [groups, policySets, radius, shell, commands, oidc] = await Promise.all(['identity_groups', 'policy_sets', 'radius_profiles', 'shell_profiles', 'command_sets', 'oidc_profiles'].map((r) => get(`/api/r/${r}`)));
-  return {
-    refs: { policy_sets: policySets.items, radius_profiles: radius.items, shell_profiles: shell.items, command_sets: commands.items, oidc_profiles: oidc.items },
-    suggestions: { identity_groups: groups.items.map((g) => g.name), identity_sources: schema.identitySources },
-  };
+// Dropdown contents for every edit form: one small request (names only, sorted by the server),
+// kept until something is saved or deleted, so opening dialogs one after another costs nothing.
+let helpers = null;
+export const invalidateHelpers = () => { helpers = null; };
+export function loadHelpers() {
+  helpers ??= get('/api/options').catch((error) => { helpers = null; throw error; });
+  return helpers;
 }
 
 const nameOf = (item) => item?.name ?? item?.username ?? item?.mac ?? '';
@@ -18,12 +19,13 @@ const nameOf = (item) => item?.name ?? item?.username ?? item?.mac ?? '';
 // preset: values for a new item (e.g. policy_set_id); canWrite: show Save/Delete.
 export async function editItem(resource, schema, item, onSaved, { preset = {}, canWrite = true } = {}) {
   const definition = schema.resources[resource];
-  const helpers = await loadHelpers(schema);
-  const form = buildForm(definition, { ...preset, ...item }, schema, { ...helpers, hidden: preset.policy_set_id ? ['policy_set_id'] : [] });
+  const form = buildForm(definition, { ...preset, ...item }, schema, { ...(await loadHelpers()), hidden: preset.policy_set_id ? ['policy_set_id'] : [] });
   const save = async () => {
     try {
       const body = { ...form.read(), ...(preset.policy_set_id ? { policy_set_id: preset.policy_set_id } : {}) };
       const saved = item?.id ? await put(`/api/r/${resource}/${item.id}`, body) : await post(`/api/r/${resource}`, body);
+      invalidateHelpers();
+      if (resource === 'identity_groups' && item?.id && body.name !== item.name) toast(`Members moved to ${body.name}. Policy conditions that name ${item.name} keep the old name: edit them under Policy sets.`, 'info', 10000);
       toast(`${nameOf(body) || definition.label} saved`, 'ok');
       close();
       onSaved();
@@ -33,7 +35,7 @@ export async function editItem(resource, schema, item, onSaved, { preset = {}, c
   };
   const remove = async () => {
     if (!(await confirmAction(`Delete ${nameOf(item)}? This cannot be undone.`))) return;
-    try { await del(`/api/r/${resource}/${item.id}`); toast(`${nameOf(item)} deleted`, 'ok'); close(); onSaved(); } catch (error) { fail(error); }
+    try { await del(`/api/r/${resource}/${item.id}`); invalidateHelpers(); toast(`${nameOf(item)} deleted`, 'ok'); close(); onSaved(); } catch (error) { fail(error); }
   };
   const footer = canWrite ? [
     h('button', { class: 'primary', onClick: save }, item?.id ? 'Save changes' : 'Create'),
