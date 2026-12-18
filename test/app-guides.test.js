@@ -1,6 +1,6 @@
-// The Jenkins and Forgejo guides: every step that shows a paste block gets the right half of it
-// (setup before the rollback marker, rollback after it), and the labels the guides rely on are
-// present, so an edit cannot silently drop the plugins, PKCE, the escape hatch or the rollback.
+// Guides whose paste block is split across steps. Jenkins and Forgejo: setup before the rollback
+// marker, rollback after it, and the labels they rely on stay present (plugins, PKCE, escape
+// hatch, rollback). Linux: PAM first, then the per-person account (useradd, radish-users, -L).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findTemplate, snippetTemplate } from '../src/templates/index.js';
@@ -32,3 +32,17 @@ test('the guides name what people actually look for', () => {
     assert.ok(forgejo.includes(phrase), `Forgejo guide mentions ${phrase}`);
   }
 });
+
+for (const key of ['linux-rhel', 'linux']) {
+  test(`${key} guide: the local account step has its own block with useradd, the group and usermod -L`, () => {
+    const template = findTemplate(key);
+    const block = snippetTemplate(key).radius;
+    const steps = template.guide.steps.filter((step) => step.code === 'radius');
+    assert.equal(steps.length, 2, 'PAM step and account step');
+    const [pam, accounts] = steps.map((step) => blockPart(block, step));
+    assert.ok(!pam.includes('useradd'), 'the PAM paste does not create example users');
+    assert.match(accounts, /useradd -m -s \/bin\/bash -G radish-users alice/);
+    assert.match(accounts, /usermod -L alice/);
+    assert.match(accounts, /usermod -aG radish-users alice/);
+  });
+}

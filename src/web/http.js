@@ -88,10 +88,12 @@ export function createApp({ publicDir, hsts = false, log = console, staticPrefix
       // Inside the try: an absolute-form request target such as "http://[" makes URL() throw.
       try { url = new URL(request.url, 'http://radish.local'); } catch { throw new HttpError(400, 'request target is not a valid URL'); }
       const context = { request, response, url, query: Object.fromEntries(url.searchParams), cookies: parseCookies(request.headers.cookie), params: {} };
-      const route = routes.find((r) => r.method === request.method && r.regex.test(url.pathname));
+      // HEAD is answered like GET; Node sends the headers and drops the body by itself.
+      const method = request.method === 'HEAD' ? 'GET' : request.method;
+      const route = routes.find((r) => r.method === method && r.regex.test(url.pathname));
       if (!route) {
-        if (request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile(url.pathname, response)) return;
-        if (!staticPrefix && request.method === 'GET' && !url.pathname.startsWith('/api/') && staticFile('/', response)) return;
+        if (method === 'GET' && !url.pathname.startsWith('/api/') && staticFile(url.pathname, response)) return;
+        if (!staticPrefix && method === 'GET' && !url.pathname.startsWith('/api/') && staticFile('/', response)) return;
         throw new HttpError(404, `no route for ${request.method} ${url.pathname}`);
       }
       const match = route.regex.exec(url.pathname);

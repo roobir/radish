@@ -131,6 +131,15 @@ on that vendor's hardware.
   `server-readonly` only for `sshd`, so a read-only user's sudo falls to Default and is refused.
   sudoers lets the local group `radish-users` ask; their local passwords are locked, so sudo fails
   closed when Radish refuses or is down.
+- **Every person needs a local account (lab-confirmed on RHEL 9, December 2026).** pam_radius only
+  checks the password; the user must exist on the server.
+  - Create the account with exactly the user name it has in Radish:
+    `useradd -m -s /bin/bash -G radish-users <user>`.
+  - Lock it with `usermod -L <user>`, so its local password can never be used. Without this the
+    login fails even though Radish logs a Pass.
+  - A locked account still logs in through Radish, because sshd skips its own locked-account check
+    when `UsePAM yes` is set.
+  - Expiring the account (`usermod -e`) or giving it the `nologin` shell does block it.
 - **Proxmox VE cannot take a role over PAM.** The two roles are PVE groups with the same names as
   the Radish groups (`server-admins` = PVEAdmin on `/`, `server-readonly` = PVEAuditor on `/`);
   Radish decides who may log in, the PVE group decides what they can do. Keep the two in step.
@@ -209,7 +218,7 @@ checked in December 2026.
   - [Source (OicSecurityRealm, Pkce, EscapeHatch)](https://github.com/jenkinsci/oic-auth-plugin/tree/master/src/main/java/org/jenkinsci/plugins/oic)
   - [Role-based Authorization Strategy](https://github.com/jenkinsci/role-strategy-plugin)
 
-### Forgejo (17.0.4; 15 LTS)
+### Forgejo (15.0 LTS and 17.0.4)
 
 - **The authentication source** is `forgejo admin auth add-oauth --provider openidConnect` with
   `--auto-discover-url <issuer>/.well-known/openid-configuration`. In the web UI it is
@@ -220,8 +229,9 @@ checked in December 2026.
 - **PKCE.** Forgejo sends S256 to `openidConnect` sources (`routers/web/auth/oauth.go`,
   `generateCodeChallenge`).
 - **Claims.** They come from the ID token, merged with userinfo after its `sub` is checked (goth
-  `providers/openidConnect`). With `[oauth2_client] USERNAME = preferred_username` the account name
-  is `preferred_username`. The default, `nickname`, falls back to it.
+  `providers/openidConnect`). Keep `[oauth2_client] USERNAME` at its default, `nickname`: goth
+  falls back from `nickname` to `preferred_username`, which Radish sends. Forgejo 15 has no
+  `preferred_username` value (only `userid`, `nickname`, `email`; checked on branch v15.0/forgejo).
 - **Group claim** (`--group-claim-name roles`):
   - A list is used as it is; a string is split on commas.
   - `--admin-group` and `--restricted-group` set or clear those flags on **every** sign-in

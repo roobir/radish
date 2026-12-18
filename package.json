@@ -1,6 +1,6 @@
 {
   "name": "radish",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Radish: self-hosted AAA policy server. FreeRADIUS + native TACACS+, policy sets, AD/LDAP, live auth logs and per-vendor onboarding guides",
   "type": "module",

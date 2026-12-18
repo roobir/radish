@@ -36,7 +36,16 @@ export function buildForm(definition, item, schema, options = {}) {
         readers[field.name] = () => input.checked;
         return h('div', {}, h('label', { class: 'check', for: id }, input, field.label), help);
       }
-      case 'enum': input = h('select', { id }, field.options.map((o) => h('option', { value: o, selected: o === value }, schema.vendorLabels?.[o] ?? o))); readers[field.name] = () => input.value; break;
+      case 'enum': {
+        // Device and application types read best alphabetically by their label; short value
+        // lists (accept/reject, udp/tcp) keep the order they are defined in.
+        const label = (o) => schema.vendorLabels?.[o] ?? o;
+        const byLabel = field.options.some((o) => schema.vendorLabels?.[o]);
+        const options = byLabel ? [...field.options].sort((a, b) => label(a).localeCompare(label(b), undefined, { sensitivity: 'base' })) : field.options;
+        input = h('select', { id }, options.map((o) => h('option', { value: o, selected: o === value }, label(o))));
+        readers[field.name] = () => input.value;
+        break;
+      }
       case 'secret': case 'password': {
         const isSet = item?.[`${field.name}_set`];
         input = h('input', { id, type: 'password', autocomplete: 'new-password', placeholder: isSet ? '•••••••• (set; leave empty to keep)' : item?.id && field.type === 'password' ? 'leave empty to keep' : '' });

@@ -55,11 +55,19 @@ export function commandRulesEditor(value) {
   return { element: rows.element, read: () => rows.read().filter((r) => r.command) };
 }
 
+// One shared datalist for all rows (the browser filters it as you type, which stays fast with
+// thousands of names); names already picked in another row are left out of it.
 export function listEditor(values, suggestions) {
-  const list = h('datalist', { id: `list-${Math.random().toString(36).slice(2)}` }, suggestions.map((s) => h('option', { value: s })));
-  const rows = rowsEditor(values.map((v) => ({ v })), (item) => {
-    const input = h('input', { value: item.v ?? '', list: list.id, 'aria-label': 'Name' });
+  const list = h('datalist', { id: `list-${Math.random().toString(36).slice(2)}` });
+  let rows;
+  const refresh = () => {
+    const taken = new Set((rows?.read() ?? values).map((value) => String(value).trim().toLowerCase()).filter(Boolean));
+    list.replaceChildren(...suggestions.filter((s) => !taken.has(s.toLowerCase())).map((s) => h('option', { value: s })));
+  };
+  rows = rowsEditor(values.map((v) => ({ v })), (item) => {
+    const input = h('input', { value: item.v ?? '', list: list.id, 'aria-label': 'Name', onFocus: refresh, onChange: refresh });
     return { layout: 'two', cells: [input, h('span', {})], read: () => input.value.trim() };
   }, '+ add');
+  refresh();
   return { element: h('div', {}, list, rows.element), read: () => rows.read().filter(Boolean) };
 }

@@ -87,6 +87,9 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
       }
       Object.assign(context.identity, { groups: result.groups ?? [], source: result.source ?? '' });
       Object.assign(decision, { identitySource: result.source ?? '', groups: result.groups ?? [] });
+      // The groups the rules will test, so a fall-through to Default explains itself in Live logs.
+      const groups = result.groups ?? [];
+      steps.push(`Groups: ${groups.length ? groups.slice(0, 20).join(', ') + (groups.length > 20 ? ` (+${groups.length - 20} more)` : '') : 'none'}`);
     }
 
     const rules = db.all('SELECT * FROM policy_rules WHERE policy_set_id = ? AND enabled = 1 ORDER BY position, id', set.id);

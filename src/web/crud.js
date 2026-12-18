@@ -8,6 +8,16 @@ import { now } from '../db/database.js';
 
 const JSON_TYPES = new Set(['list', 'conditions', 'attributes', 'command-rules', 'urls']);
 
+// Lists come back in the order people look for things: policy sets and rules by their order,
+// everything else by its name (user name, MAC), case-insensitive. Column names come from the
+// fixed definitions, never from the request.
+export function orderOf(definition) {
+  const has = (name) => definition.fields.some((field) => field.name === name);
+  if (has('position')) return 'position, id';
+  const key = ['name', 'username', 'mac'].find(has);
+  return key ? `${key} COLLATE NOCASE, id` : 'id';
+}
+
 export function serialize(definition, row) {
   const out = { id: row.id };
   for (const field of definition.fields) {
@@ -38,6 +48,19 @@ export function writeResource(db, definition, values, existing) {
   }
 }
 
+// Users and endpoints hold their groups by name, so a renamed group keeps its members.
+// Policy conditions are free text and are not rewritten: the GUI says so on rename.
+function renameGroup(db, from, to) {
+  const lower = from.toLowerCase();
+  for (const user of db.all('SELECT id, groups FROM users')) {
+    const groups = JSON.parse(user.groups);
+    if (!groups.some((group) => group.toLowerCase() === lower)) continue;
+    const renamed = [...new Set(groups.map((group) => (group.toLowerCase() === lower ? to : group)))];
+    db.run('UPDATE users SET groups = ? WHERE id = ?', JSON.stringify(renamed), user.id);
+  }
+  db.run('UPDATE endpoints SET group_name = ? WHERE group_name = ? COLLATE NOCASE', to, from);
+}
+
 export function registerCrud(app, { db, definitions, requireRole, audit, box, dictionary }) {
   const definitionOf = (name) => {
     const definition = Object.hasOwn(definitions, name) ? definitions[name] : null;
@@ -56,7 +79,7 @@ export function registerCrud(app, { db, definitions, requireRole, audit, box, di
     const definition = definitionOf(params.resource);
     const rows = params.resource === 'policy_rules' && query.policy_set_id
       ? db.all('SELECT * FROM policy_rules WHERE policy_set_id = ? ORDER BY position, id', Number(query.policy_set_id))
-      : db.all(`SELECT * FROM ${definition.table} ORDER BY ${definition.fields.some((f) => f.name === 'position') ? 'position, ' : ''}id`);
+      : db.all(`SELECT * FROM ${definition.table} ORDER BY ${orderOf(definition)}`);
     const items = rows.map((row) => serialize(definition, row));
     if (params.resource === 'devices') {
       // Last RADIUS/TACACS+ request seen from each device, from the auth log.
@@ -86,7 +109,10 @@ export function registerCrud(app, { db, definitions, requireRole, audit, box, di
     const existing = rowOf(definition, params.id);
     const { values, errors } = validateResource(definition, body, { existing, box, dictionary, refExists });
     if (errors.length) throw new HttpError(400, errors.join('; '), errors);
-    writeResource(db, definition, values, existing);
+    db.transaction(() => {
+      writeResource(db, definition, values, existing);
+      if (params.resource === 'identity_groups' && values.name && values.name !== existing.name) renameGroup(db, existing.name, values.name);
+    });
     const row = rowOf(definition, existing.id);
     audit.record(admin.username, 'update', params.resource, displayName(row), Object.keys(values).filter((k) => !/_enc$|_hash$/.test(k)).join(', '));
     return serialize(definition, row);
