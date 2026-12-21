@@ -44,7 +44,8 @@ export function registerOps(app, { requireRole, sessionActive, logs, sessions, a
     summary: logs.summary(24),
     counts: {
       devices: db.get('SELECT COUNT(*) AS n FROM devices WHERE enabled = 1').n,
-      users: db.get('SELECT COUNT(*) AS n FROM users WHERE enabled = 1').n,
+      users: db.get("SELECT COUNT(*) AS n FROM users WHERE enabled = 1 AND kind = 'person'").n,
+      agents: db.get("SELECT COUNT(*) AS n FROM users WHERE enabled = 1 AND kind = 'agent'").n,
       endpoints: db.get('SELECT COUNT(*) AS n FROM endpoints').n,
       policySets: db.get('SELECT COUNT(*) AS n FROM policy_sets WHERE enabled = 1').n,
       activeSessions: db.get("SELECT COUNT(*) AS n FROM radius_sessions WHERE status = 'active'").n,

@@ -112,6 +112,10 @@ export function validateResource(definition, input, { existing = null, box, dict
       case 'unlock':
         if (value === true) Object.assign(values, { failed_count: 0, locked_until: null });
         break;
+      case 'sources': // agents' allowed sources: always 1-20 IPs or CIDRs
+        if (!Array.isArray(value) || !value.length || value.length > 20 || value.some((item) => typeof item !== 'string' || !validAddress(item.trim()))) errors.push(`${label}: one to 20 IP addresses or CIDRs`);
+        else values[field.name] = JSON.stringify([...new Set(value.map((item) => item.trim()))]);
+        break;
       case 'list':
         if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || item.length > 120)) errors.push(`${label}: a list of names`);
         else values[field.name] = JSON.stringify([...new Set(value.map((item) => item.trim()).filter(Boolean))]);

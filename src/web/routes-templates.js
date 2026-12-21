@@ -7,6 +7,7 @@ import { now } from '../db/database.js';
 import { addPlan } from '../seed.js';
 import { SEED_PLANS } from '../seed-plans.js';
 import { POLICIES, policyPlan } from '../templates/policies.js';
+import { addAgentRules } from '../agents/readonly-rules.js';
 
 const PLACEHOLDER_TEXT = { radius: '<radius-shared-secret>', tacacs: '<tacacs-key>' };
 const MAX_CONFIG = 20_000;
@@ -112,7 +113,11 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
     const plan = policyPlan(template.key, { name: body.name, groups });
     if (!plan) throw new HttpError(404, `no suggested policy for '${template.label}'`);
     if (db.get('SELECT 1 AS x FROM policy_sets WHERE name = ?', plan.sets[0].name)) throw new HttpError(409, `a policy set named '${plan.sets[0].name}' already exists; pick another name or edit that set`);
-    const added = db.transaction(() => addPlan(db, plan));
+    const added = db.transaction(() => {
+      const result = addPlan(db, plan);
+      const set = db.get('SELECT id FROM policy_sets WHERE name = ?', plan.sets[0].name);
+      return { ...result, agentRules: set ? addAgentRules(db, [set.id]) : 0 };
+    });
     audit.record(admin.username, 'create suggested policy', 'device type', template.label, `${plan.sets[0].name}: ${added.profiles} profiles, ${added.groups} groups`);
     return { ...added, name: plan.sets[0].name };
   });
@@ -120,7 +125,11 @@ export function registerTemplates(app, { db, requireRole, devices, audit, settin
   // Add a sample policy (lab / enterprise / f5-waf): only missing groups, profiles and sets, by name.
   app.post('/api/samples/:plan', requireRole('superadmin'), ({ params, admin }) => {
     if (!Object.hasOwn(SEED_PLANS, params.plan)) throw new HttpError(404, `sample plans: ${Object.keys(SEED_PLANS).join(', ')}`);
-    const added = db.transaction(() => addPlan(db, params.plan));
+    const added = db.transaction(() => {
+      const result = addPlan(db, params.plan);
+      const sets = SEED_PLANS[params.plan].sets.map((set) => db.get('SELECT id FROM policy_sets WHERE name = ?', set.name)?.id).filter(Boolean);
+      return { ...result, agentRules: addAgentRules(db, sets) };
+    });
     audit.record(admin.username, 'add sample policy', 'policy', params.plan, added);
     return added;
   });

@@ -5,8 +5,14 @@
 import { HttpError } from './http.js';
 import { validateResource } from './validate.js';
 import { now } from '../db/database.js';
+import { issueAgentCredentials } from '../agents/admin.js';
 
-const JSON_TYPES = new Set(['list', 'conditions', 'attributes', 'command-rules', 'urls']);
+const JSON_TYPES = new Set(['list', 'conditions', 'attributes', 'command-rules', 'urls', 'sources']);
+
+// A definition's scope (users vs agents on the users table): the column name comes from the
+// code, the value is bound as a parameter.
+const scopeSql = (definition) => (definition.scope ? ` AND ${definition.scope.column} = ?` : '');
+const scopeParams = (definition) => (definition.scope ? [definition.scope.value] : []);
 
 // Lists come back in the order people look for things: policy sets and rules by their order,
 // everything else by its name (user name, MAC), case-insensitive. Column names come from the
@@ -68,7 +74,7 @@ export function registerCrud(app, { db, definitions, requireRole, audit, box, di
     return definition;
   };
   const rowOf = (definition, id) => {
-    const row = db.get(`SELECT * FROM ${definition.table} WHERE id = ?`, Number(id));
+    const row = db.get(`SELECT * FROM ${definition.table} WHERE id = ?${scopeSql(definition)}`, Number(id), ...scopeParams(definition));
     if (!row) throw new HttpError(404, `${definition.label}: id ${id} not found`);
     return row;
   };
@@ -79,11 +85,12 @@ export function registerCrud(app, { db, definitions, requireRole, audit, box, di
     const definition = definitionOf(params.resource);
     const rows = params.resource === 'policy_rules' && query.policy_set_id
       ? db.all('SELECT * FROM policy_rules WHERE policy_set_id = ? ORDER BY position, id', Number(query.policy_set_id))
-      : db.all(`SELECT * FROM ${definition.table} ORDER BY ${orderOf(definition)}`);
+      : db.all(`SELECT * FROM ${definition.table} WHERE 1 = 1${scopeSql(definition)} ORDER BY ${orderOf(definition)}`, ...scopeParams(definition));
     const items = rows.map((row) => serialize(definition, row));
     if (params.resource === 'devices') {
-      // Last RADIUS/TACACS+ request seen from each device, from the auth log.
-      const seen = new Map(db.all("SELECT device, MAX(ts) AS ts FROM auth_log WHERE kind != 'coa' GROUP BY device").map((r) => [r.device, r.ts]));
+      // Last RADIUS/TACACS+ request seen from each device, from the auth log. An agent's can-i
+      // check names a device but is not traffic from it.
+      const seen = new Map(db.all("SELECT device, MAX(ts) AS ts FROM auth_log WHERE kind != 'coa' AND protocol != 'agent' GROUP BY device").map((r) => [r.device, r.ts]));
       for (const item of items) item.last_seen_at = seen.get(item.name) ?? null;
     }
     return { items };
@@ -98,10 +105,16 @@ export function registerCrud(app, { db, definitions, requireRole, audit, box, di
     const definition = definitionOf(params.resource);
     const { values, errors } = validateResource(definition, body, { box, dictionary, refExists });
     if (errors.length) throw new HttpError(400, errors.join('; '), errors);
-    const id = writeResource(db, definition, values, null);
-    const row = rowOf(definition, id);
+    if (definition.scope) values[definition.scope.column] = definition.scope.value;
+    // A new agent gets its device password and API token now; the response is the only time
+    // they are shown.
+    const created = db.transaction(() => {
+      const id = writeResource(db, definition, values, null);
+      return { id, credentials: params.resource === 'agents' ? issueAgentCredentials(db, id) : null };
+    });
+    const row = rowOf(definition, created.id);
     audit.record(admin.username, 'create', params.resource, displayName(row));
-    return serialize(definition, row);
+    return { ...serialize(definition, row), ...(created.credentials ? { credentials: created.credentials } : {}) };
   });
 
   app.put('/api/r/:resource/:id', requireRole('admin'), ({ params, body, admin }) => {

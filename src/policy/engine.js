@@ -7,6 +7,7 @@
 // Every step is recorded so the live log can show exactly why a request passed or failed.
 import { evaluate, describe } from './conditions.js';
 import { timeOf } from './clock.js';
+import { checkAgent } from './agent-checks.js';
 
 export const REASONS = {
   NO_POLICY_SET: 'No policy set matched the request',
@@ -22,6 +23,8 @@ export const REASONS = {
   NO_RESULT: 'The matched rule has no result for this protocol',
   DENY_PROFILE: 'The matched rule selected a deny profile',
   UNKNOWN_PROTOCOL: 'Radish has no result type for this protocol',
+  AGENT_SOURCE: 'Agent request from an address outside its allowed sources',
+  AGENT_BROWSER: 'Agents cannot use browser sign-in; use OIDC client credentials',
 };
 
 // The protocols a rule can return a result for. Anything else is refused before any identity
@@ -60,7 +63,7 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
     const steps = [];
     const decision = { outcome: 'reject', steps, policySet: '', rule: '', identitySource: '', groups: [] };
     context.time = timeOf(new Date(), timeZone());
-    context.identity = { username: context.identity?.username ?? '', groups: [], source: '' };
+    context.identity = { username: context.identity?.username ?? '', groups: [], source: '', kind: 'person' };
     steps.push(`Received ${String(context.request.protocol).toUpperCase()} ${context.request.method} request (${context.request.service}) from ${context.device?.name ?? 'unknown device'}`);
     if (!PROTOCOLS.has(context.request.protocol)) return reject(decision, 'UNKNOWN_PROTOCOL', String(context.request.protocol));
 
@@ -85,8 +88,13 @@ export function createEngine({ db, identity, timeZone = () => '' }) {
         decision.identitySource = result.source ?? '';
         return reject(decision, STATUS_REASON[result.status] ?? 'USER_NOT_FOUND');
       }
-      Object.assign(context.identity, { groups: result.groups ?? [], source: result.source ?? '' });
-      Object.assign(decision, { identitySource: result.source ?? '', groups: result.groups ?? [] });
+      const kind = result.user?.kind === 'agent' ? 'agent' : 'person';
+      Object.assign(context.identity, { groups: result.groups ?? [], source: result.source ?? '', kind });
+      Object.assign(decision, { identitySource: result.source ?? '', groups: result.groups ?? [], kind });
+      if (kind === 'agent') {
+        const problem = checkAgent(context, { allowedSources: parse(result.user.allowed_sources, []) }, steps);
+        if (problem) return reject(decision, problem.code, problem.extra);
+      }
       // The groups the rules will test, so a fall-through to Default explains itself in Live logs.
       const groups = result.groups ?? [];
       steps.push(`Groups: ${groups.length ? groups.slice(0, 20).join(', ') + (groups.length > 20 ? ` (+${groups.length - 20} more)` : '') : 'none'}`);

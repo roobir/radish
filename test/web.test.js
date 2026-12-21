@@ -124,8 +124,10 @@ test('device types: catalogue, editable configuration with reset, per-device fil
   const created = await api.post('/api/templates/labber-pve/policy', { groups: { 'labber-admins': 'NetSec-Labber-Admins' } });
   assert.deepEqual([created.status, created.data.sets, created.data.groups], [200, 1, 3]);
   const [set] = (await api.get('/api/templates/labber-pve')).data.policy.sets;
-  assert.deepEqual(set.rules.map((r) => [r.name, r.radius]), [['Admins', 'labber-pve admin (Class labber-admin)'], ['Operators', 'labber-pve operator (Class labber-operator)'], ['Read-only', 'labber-pve read-only (Class labber-readonly)'], ['Default', 'DenyAccess']]);
-  assert.equal(set.rules[0].conditions.items[0].value, 'NetSec-Labber-Admins');
+  // 0.2.5: the read-only rule gets an agent twin at the top of the set.
+  assert.deepEqual(set.rules.map((r) => [r.name, r.radius]), [['Agents: Read-only', 'labber-pve read-only (Class labber-readonly)'], ['Admins', 'labber-pve admin (Class labber-admin)'], ['Operators', 'labber-pve operator (Class labber-operator)'], ['Read-only', 'labber-pve read-only (Class labber-readonly)'], ['Default', 'DenyAccess']]);
+  assert.equal(set.rules[1].conditions.items[0].value, 'NetSec-Labber-Admins');
+  assert.equal(created.data.agentRules, 1);
   assert.equal((await api.post('/api/templates/labber-pve/policy', {})).status, 409);
 });
 

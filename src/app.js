@@ -34,6 +34,10 @@ import { registerBackup } from './web/routes-backup.js';
 import { registerCsv } from './web/routes-csv.js';
 import { registerTemplates } from './web/routes-templates.js';
 import { registerMetrics } from './web/metrics.js';
+import { createAgentAuth } from './agents/auth.js';
+import { createBriefing } from './agents/briefing.js';
+import { registerAgentApi } from './agents/routes-api.js';
+import { registerAgentAdmin } from './agents/admin.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -63,15 +67,21 @@ export function createRadish(config, log = console) {
   const app = createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log });
   const clientIp = createClientIp(config.trustedProxies);
   const auth = createAuth({ db, box, config, audit, clientIp, log });
-  const oidc = createOidc({ db, box, config, engine, logs, clientIp, trustsPeer: createTrustCheck(config.trustedProxies) });
+  const agentAuth = createAgentAuth({ db, clientIp });
+  const oidc = createOidc({ db, box, config, engine, logs, clientIp, trustsPeer: createTrustCheck(config.trustedProxies), agentAuth });
+  const briefing = createBriefing({ db, engine });
   // The OIDC-only listener: just /oidc/* and /.well-known/*, plus the sign-in page's files.
   const oidcApp = config.oidc.port ? createApp({ publicDir: PUBLIC_DIR, hsts: config.secureCookies, log, staticPrefix: '/oidc/' }) : null;
-  for (const target of [app, oidcApp].filter(Boolean)) oidc.register(target);
+  // Administration › About: the running version (package.json ships in the image at /app).
+  const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  // OIDC and the agent API (briefing, MCP) on both listeners: agents reach the published one.
+  for (const target of [app, oidcApp].filter(Boolean)) {
+    oidc.register(target);
+    registerAgentApi(target, { agentAuth, briefing, logs, version, issuerOf: oidc.issuerOf });
+  }
   const definitions = resourceDefinitions();
   const startedAt = new Date().toISOString();
   app.get('/api/session', (context) => auth.status(context));
-  // Administration › About: the running version (package.json ships in the image at /app).
-  const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   app.get('/api/about', auth.requireRole('readonly'), () => ({ version, startedAt }));
   app.post('/api/setup', (context) => auth.setup(context));
   app.post('/api/login', (context) => auth.login(context));
@@ -86,6 +96,7 @@ export function createRadish(config, log = console) {
   registerCsv(app, shared);
   registerMetrics(app, { token: config.metricsToken, logs, supervisor, syslog, db });
   registerOidcAdmin(app, { oidc, requireRole: auth.requireRole, audit, config });
+  registerAgentAdmin(app, { db, requireRole: auth.requireRole, audit, briefing, issuerOf: oidc.issuerOf });
   oidcApp?.get('/healthz', () => ({ ok: true }));
 
   const timers = [];

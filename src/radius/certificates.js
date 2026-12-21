@@ -41,8 +41,11 @@ export function createCertificateStore({ dataDir, serverName = 'radish' }) {
     const cert = new crypto.X509Certificate(certPem);
     const key = crypto.createPrivateKey(keyPem);
     if (!cert.checkPrivateKey(key)) throw new Error('the private key does not belong to the certificate');
-    const ca = new crypto.X509Certificate(caPem);
-    if (!cert.verify(ca.publicKey) && !cert.checkIssued(ca)) throw new Error('the CA certificate did not issue the server certificate');
+    // A name match (checkIssued) is not proof: some certificate in the bundle must have signed it.
+    // Every certificate in the bundle is tried, so a chain pasted root-first still works.
+    const bundle = String(caPem ?? '').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+    if (!bundle.length) throw new Error('the CA bundle holds no PEM certificate');
+    if (!bundle.some((pem) => cert.verify(new crypto.X509Certificate(pem).publicKey))) throw new Error('no certificate in the CA bundle signed the server certificate');
     write(files.cert, certPem);
     write(files.key, key.export({ type: 'pkcs8', format: 'pem' }), true);
     write(files.ca, caPem);

@@ -91,6 +91,9 @@ export function createOidcStore({ db, sessionHours }) {
   // A refresh that could not be decided (directory unreachable) hands the token back unused.
   const releaseRefresh = (row) => db.run('UPDATE oidc_refresh_tokens SET used_at = NULL WHERE token_hash = ? AND revoked = 0', row.token_hash);
   const revokeFamily = (family) => db.run('UPDATE oidc_refresh_tokens SET revoked = 1 WHERE family = ?', family);
+  // Re-read after an await: a reuse elsewhere (revokeFamily) or a sign-out (endSession) may have
+  // revoked this token while its refresh was being decided.
+  const stillLive = (row) => db.get('SELECT revoked FROM oidc_refresh_tokens WHERE token_hash = ?', row.token_hash)?.revoked === 0;
 
   function prune() {
     db.run('DELETE FROM oidc_sessions WHERE expires_at < ?', now());
@@ -99,6 +102,6 @@ export function createOidcStore({ db, sessionHours }) {
 
   return {
     createPending, pending: (id) => pending.get(String(id ?? '')), dropPending: (id) => pending.delete(String(id ?? '')),
-    issueCode, redeemCode, createSession, session, endSession, issueRefresh, useRefresh, releaseRefresh, revokeFamily, prune,
+    issueCode, redeemCode, createSession, session, endSession, issueRefresh, useRefresh, releaseRefresh, revokeFamily, stillLive, prune,
   };
 }

@@ -16,7 +16,7 @@ export function shapeClient(row) {
     public: Boolean(row.public_client), requirePkce: Boolean(row.require_pkce) || Boolean(row.public_client),
     redirectUris: parseList(row.redirect_uris), postLogoutRedirectUris: parseList(row.post_logout_redirect_uris),
     groupsFilter: row.groups_filter, accessTokenSeconds: row.access_token_minutes * 60, refreshHours: row.refresh_hours,
-    secretHash: row.secret_hash,
+    secretHash: row.secret_hash, acceptAgentTokens: Boolean(row.accept_agent_tokens),
   } : null;
 }
 

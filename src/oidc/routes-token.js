@@ -1,4 +1,5 @@
-// POST /oidc/token (authorization_code with PKCE, refresh_token with rotation) and
+// POST /oidc/token (authorization_code with PKCE, refresh_token with rotation, client_credentials
+// for internal agents: agents/client-credentials.js) and
 // GET/POST /oidc/userinfo. Every refresh runs the policy again, so a user who was disabled,
 // locked or moved out of the app's group loses access at the next refresh (minutes), not when
 // the refresh token runs out.
@@ -11,7 +12,7 @@ const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const USERINFO_CLAIMS = ['sub', 'preferred_username', 'name', 'email', 'email_verified', 'groups', 'roles'];
 const s256 = (verifier) => crypto.createHash('sha256').update(verifier).digest('base64url');
 
-export function registerToken(app, { issuerOf, clients, store, decisions, minter, keys, clientIp }) {
+export function registerToken(app, { issuerOf, clients, store, decisions, minter, keys, clientIp, agentGrant }) {
   const refreshUntil = (client) => new Date(Date.now() + client.refreshHours * 3_600_000).toISOString();
 
   async function authorizationCode(body, client, issuer) {
@@ -57,6 +58,10 @@ export function registerToken(app, { issuerOf, clients, store, decisions, minter
       store.revokeFamily(row.family);
       throw new OAuthError('invalid_grant', `access withdrawn: ${result.decision.reason ?? 'the user changed'}`);
     }
+    // No await between this check and issueRefresh (node:sqlite is synchronous), so nothing can
+    // revoke the family in between; without it a replay during the policy check above would
+    // revoke the family yet still leave the thief with a live successor token.
+    if (!store.stillLive(row)) throw new OAuthError('invalid_grant', 'refresh token was revoked while it was being used: sign in again');
     const next = store.issueRefresh({ family: row.family, clientId: client.clientId, sessionHash: row.session_hash, username: row.username, source: row.source, sub: row.sub, scope: scope.join(' '), authTime: row.auth_time, expiresAt: row.expires_at });
     // No nonce in a refreshed ID token (OIDC Core 12.2).
     return minter.mint({ issuer, client, claims: result.claims, scope: scope.join(' '), authTime: row.auth_time, refreshToken: next.token });
@@ -66,11 +71,14 @@ export function registerToken(app, { issuerOf, clients, store, decisions, minter
     const issuer = issuerOf(request);
     try {
       if (body.duplicateParams?.length) throw new OAuthError('invalid_request', `parameter given more than once: ${body.duplicateParams.join(', ')}`);
-      const client = clients.authenticate(request, body);
       let result;
-      if (body.grant_type === 'authorization_code') result = await authorizationCode(body, client, issuer);
-      else if (body.grant_type === 'refresh_token') result = await refresh(body, client, issuer, clientIp(request));
-      else throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+      if (body.grant_type === 'client_credentials') result = await agentGrant.issue(request, body, issuer);
+      else {
+        const client = clients.authenticate(request, body);
+        if (body.grant_type === 'authorization_code') result = await authorizationCode(body, client, issuer);
+        else if (body.grant_type === 'refresh_token') result = await refresh(body, client, issuer, clientIp(request));
+        else throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code, refresh_token or client_credentials (agents)');
+      }
       response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', pragma: 'no-cache' });
       response.end(JSON.stringify(result));
     } catch (error) {

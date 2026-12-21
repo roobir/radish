@@ -19,6 +19,15 @@ spec:
             pathType: Prefix
             backend:
               service: {name: radish, port: {number: 8081}}
+          # Internal agents (docs/agents.md): MCP and the briefing, on the OIDC-only listener too.
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service: {name: radish, port: {number: 8081}}
+          - path: /api/agent
+            pathType: Prefix
+            backend:
+              service: {name: radish, port: {number: 8081}}
           - path: /
             pathType: Prefix
             backend:

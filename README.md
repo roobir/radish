@@ -62,7 +62,7 @@ key, certificates) lives in the `radish-data` volume.
 docker run -d --name radish --read-only --tmpfs /tmp --restart unless-stopped \
   -e RADISH_SECURE_COOKIES=false \
   -p 8080:8080 -p 8081:8081 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.2.1
+  -v radish-data:/data ghcr.io/roobir/radish:0.2.5
 docker logs radish 2>&1 | grep "setup token"
 ```
 
@@ -97,7 +97,8 @@ More: a RHEL 9, Ubuntu or Debian host with Podman Quadlet or Docker in
 | Identity | Internal users and groups, MAB endpoints and groups, AD/LDAP sources (LDAPS, nested AD groups) |
 | Policy | Ordered **policy sets** (when does it apply), identity source order, ordered **authorization rules** (first match), results: RADIUS authorization profiles, TACACS+ shell profiles, command sets |
 | Device types (Work Centers) | Per platform: a step-by-step onboarding guide (prerequisites, steps, checks, gotchas), its role profiles, the policy sets that apply to it with a suggested one to create in one step, and the device configuration (tmsh, set, clish, IOS, PAM...) which admins can edit; it is filled per device |
-| Single sign-on (OIDC) | OpenID Provider for web applications: authorization code flow with PKCE (S256), RS256-signed ID and access tokens, refresh tokens that rotate and re-check the policy, userinfo, RP-initiated logout. Each application is a "device" in the policy, so a rule decides who may sign in and returns a `roles` claim. Step-by-step guides for **Jenkins** and **Forgejo** |
+| Single sign-on (OIDC) | OpenID Provider for web applications: authorization code flow with PKCE (S256), RS256-signed ID and access tokens, refresh tokens that rotate and re-check the policy, userinfo, RP-initiated logout. Each application is a "device" in the policy, so a rule decides who may sign in and returns a `roles` claim. Step-by-step guides for **Jenkins**, **Forgejo** and **Swimlane** |
+| Internal agents | Automation agents (for example an AI coding agent) as identities: a generated device password and API token, a mandatory source lock, read-only by default through `agents-readonly`, and a **briefing** (REST and MCP) that tells the agent what it may reach and how to connect, worked out from the live policy. OIDC client credentials give agents short tokens for applications that accept them. See [docs/agents.md](docs/agents.md) |
 | Live logs | Every RADIUS/TACACS+ decision, command and accounting record streamed to the GUI, with each policy step, the attributes returned and the failure reason; CSV export and syslog/SIEM forwarding (UDP, TCP, TLS) of every decision and every admin change |
 | Tooling | Policy simulator, LDAP test, EAP certificate management (built-in CA or your PKI), JSON export/import, audit trail, Prometheus `/metrics` |
 | Administration | First-run setup with a one-time token, onboarding of GUI admins with temporary passwords, roles (readonly, operator, admin, superadmin), optional TOTP |
@@ -137,13 +138,13 @@ superadmin. Onboard everyone else from *Administration → Administrators*.
 
 ## Who is who: administrators vs users
 
-| | Administrators | Internal users |
-|---|---|---|
-| Where | *Administration → Administrators* | *Identities → Internal users* |
-| Used for | Signing in to the Radish GUI | Logging in to network devices over RADIUS, TACACS+ or 802.1X |
-| Roles / access | readonly, operator, admin, superadmin | Whatever the matching authorization rule returns (e.g. F5 WAF admin) |
-| Protection | 12+ char passwords, forced change on first sign-in, optional TOTP (enrolment needs the password), sign-in lockout | 8+ char passwords, lockout after N wrong device logins (Settings), optional expiry date |
-| Identity | User name | User name plus a stable **User ID** (UUID) that Radish sets and never changes, also across renames and export/import |
+| | Administrators | Internal users | Internal agents |
+|---|---|---|---|
+| Where | *Administration → Administrators* | *Identities → Internal users* | *Identities → Internal agents* |
+| Used for | Signing in to the Radish GUI | Logging in to network devices over RADIUS, TACACS+ or 802.1X | Device logins, the agent briefing (REST/MCP) and OIDC client credentials; never the GUI or browser sign-in |
+| Roles / access | readonly, operator, admin, superadmin | Whatever the matching authorization rule returns (e.g. F5 WAF admin) | The same rules (`identity.kind = agent`); read-only by default via `agents-readonly` |
+| Protection | 12+ char passwords, forced change on first sign-in, optional TOTP (enrolment needs the password), sign-in lockout | 8+ char passwords, lockout after N wrong device logins (Settings), optional expiry date | Generated 32-character password and API token (shown once, rotatable), mandatory allowed sources, optional expiry |
+| Identity | User name | User name plus a stable **User ID** (UUID) that Radish sets and never changes, also across renames and export/import | Same, the UUID is the `sub` of its tokens |
 
 Most real users should come from AD/LDAP (*Identities → AD / LDAP*); internal users are for
 labs, break-glass and service accounts. Bulk-load users, endpoints, devices or groups with
@@ -176,10 +177,11 @@ matches (`request.protocol = oidc`, `device.name` = the application, `device.ven
 as `jenkins`), the user is checked against the set's identity sources (internal or AD/LDAP), and
 the first matching rule's **OIDC result** decides access and the `roles` claim.
 
-1. Set `RADISH_OIDC_ISSUER` and publish `/oidc` and `/.well-known` (the OIDC port) through your ingress.
+1. Set `RADISH_OIDC_ISSUER` and publish `/oidc` and `/.well-known` (the OIDC port) through your ingress;
+   for [internal agents](docs/agents.md) also `/mcp` and `/api/agent` (same port).
 2. *Work Centers › Applications (OIDC)*: add the application with its exact redirect URI; copy the
    client secret Radish shows once.
-3. *Work Centers › Device types › Jenkins* (or *Forgejo*): create the suggested policy and follow
+3. *Work Centers › Device types › Jenkins* (or *Forgejo*, *Swimlane*): create the suggested policy and follow
    the guide; its configuration block fills itself with your issuer, client ID and secret.
 
 How it works, the endpoints, the claims and the security choices: [docs/oidc.md](docs/oidc.md).
@@ -217,7 +219,7 @@ openssl rand -hex 32 > radish.key && chmod 600 radish.key      # once; back it u
 docker run -d --name radish --read-only --tmpfs /tmp --restart unless-stopped \
   -e RADISH_SECRET_KEY="$(cat radish.key)" -e RADISH_OIDC_ISSUER=https://radish.example.com \
   -p 8080:8080 -p 8081:8081 -p 1812:1812/udp -p 1813:1813/udp -p 49:4949 \
-  -v radish-data:/data ghcr.io/roobir/radish:0.2.1
+  -v radish-data:/data ghcr.io/roobir/radish:0.2.5
 ```
 
 Always start it with the same key: it decrypts every stored shared secret. Put the GUI behind
@@ -244,7 +246,7 @@ audit trail record the browser's address, not the ingress pod's.
 
 See [docs/enterprise-f5-waf.md](docs/enterprise-f5-waf.md): start with `RADISH_SEED=f5-waf`, add the AD source and
 the F5 devices, paste the generated tmsh, and nothing else changes. What changed in a release and how to
-upgrade: [docs/release-0.2.1.md](docs/release-0.2.1.md).
+upgrade: [docs/release-0.2.5.md](docs/release-0.2.5.md).
 
 ## License
 

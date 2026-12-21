@@ -31,6 +31,8 @@ export async function editItem(resource, schema, item, onSaved, { preset = {}, c
       onSaved();
       // A new confidential application gets its secret straight away, shown once.
       if (resource === 'oidc_clients' && !item?.id && !saved.public_client) (await import('./pages/oidc-info.js')).newClientSecret(saved, onSaved);
+      // A new agent's password and API token: shown once.
+      if (resource === 'agents' && saved.credentials) (await import('./pages/agents-info.js')).showCredentials(saved, saved.credentials);
     } catch (error) { fail(error); }
   };
   const remove = async () => {

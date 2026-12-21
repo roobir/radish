@@ -8,6 +8,7 @@ import { editItem, showSnippet, testLdap, loadHelpers } from './editor.js';
 import { openCsvImport, CSV_RESOURCES } from './csv-import.js';
 import { icon } from './icons.js';
 import { oidcPanel, newClientSecret } from './pages/oidc-info.js';
+import { agentsPanel, agentActions } from './pages/agents-info.js';
 
 export { editItem, loadHelpers };
 
@@ -74,7 +75,8 @@ export async function render(main, ctx, [resource]) {
       h('td', { class: 'actions', onClick: (e) => e.stopPropagation() },
         resource === 'devices' ? h('button', { class: 'small', onClick: () => showSnippet(item) }, 'Configuration') : null,
         resource === 'ldap_sources' && canWrite ? h('button', { class: 'small', onClick: () => testLdap(item) }, 'Test') : null,
-        resource === 'oidc_clients' && canWrite && !item.public_client ? h('button', { class: 'small', onClick: () => newClientSecret(item, load) }, 'New secret') : null)));
+        resource === 'oidc_clients' && canWrite && !item.public_client ? h('button', { class: 'small', onClick: () => newClientSecret(item, load) }, 'New secret') : null,
+        resource === 'agents' ? agentActions(item, canWrite) : null)));
     const empty = items.length ? 'No match for this filter.' : canWrite ? `No ${definition.label.toLowerCase()} yet. Use New to add the first one.` : `No ${definition.label.toLowerCase()} yet.`;
     clear(table).append(h('table', {}, h('thead', {}, h('tr', {}, columns.map(header), h('th', {}, ''))),
       h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: columns.length + 1, class: 'empty' }, empty)))));
@@ -94,6 +96,7 @@ export async function render(main, ctx, [resource]) {
       canWrite && CSV_RESOURCES.includes(resource) ? h('button', { onClick: () => openCsvImport(resource, definition.label, load).catch(fail) }, icon('upload'), 'Import CSV') : null,
       canWrite ? h('button', { class: 'primary', onClick: () => editItem(resource, ctx.schema, null, load) }, icon('plus'), 'New') : null),
     ...(resource === 'oidc_clients' ? [await oidcPanel()] : []),
+    ...(resource === 'agents' ? [await agentsPanel(canWrite)] : []),
     h('div', { class: 'toolbar' }, filter), table);
   await load();
 }

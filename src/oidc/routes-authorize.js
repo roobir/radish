@@ -10,7 +10,7 @@ const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const PARAMS = ['response_type', 'client_id', 'redirect_uri', 'scope', 'state', 'nonce', 'code_challenge', 'code_challenge_method', 'prompt', 'max_age', 'response_mode'];
 // On the sign-in page these all get the same "wrong user name or password" answer; NO_POLICY_SET
 // is among them because it is decided before the password is checked.
-export const IDENTITY_FAILURES = new Set(['USER_NOT_FOUND', 'BAD_PASSWORD', 'ACCOUNT_DISABLED', 'ACCOUNT_EXPIRED', 'ACCOUNT_LOCKED', 'IDENTITY_ERROR', 'SOURCE_CHANGED', 'NO_POLICY_SET']);
+export const IDENTITY_FAILURES = new Set(['USER_NOT_FOUND', 'BAD_PASSWORD', 'ACCOUNT_DISABLED', 'ACCOUNT_EXPIRED', 'ACCOUNT_LOCKED', 'IDENTITY_ERROR', 'SOURCE_CHANGED', 'NO_POLICY_SET', 'AGENT_BROWSER', 'AGENT_SOURCE']);
 // From a session, only these mean the person is no longer who the session says: end it (and its
 // refresh tokens) and ask for the password. An app without a policy is that app's problem, and
 // a directory outage is temporary; neither may sign the person out of everything.

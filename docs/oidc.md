@@ -1,6 +1,6 @@
 # Radish as an OpenID Connect provider
 
-Radish 0.2.0 adds single sign-on for web applications. An application such as Jenkins or Forgejo
+Radish 0.2.0 adds single sign-on for web applications. An application such as Jenkins, Forgejo or Swimlane
 sends the browser to Radish, the person signs in once, and Radish returns signed tokens that say
 who they are and which role the policy gave them for that application.
 
@@ -14,14 +14,14 @@ An OIDC sign-in goes through the same policy engine as a RADIUS or TACACS+ login
 | `request.service` | `app-login` |
 | `request.method` | `password` (sign-in page), `sso` (existing session), `refresh` (token refresh) |
 | `device.name` | the application's name in *Applications (OIDC)* |
-| `device.vendor` | the application type: `jenkins`, `forgejo`, `generic-oidc` |
+| `device.vendor` | the application type: `jenkins`, `forgejo`, `swimlane`, `generic-oidc` |
 | `oidc.client_id`, `oidc.scope` | the client ID and the requested scopes |
 
 The first matching policy set picks the identity sources (internal users, AD/LDAP), then the
 first matching rule returns an **OIDC result** (*Policy › App profiles (OIDC)*): accept or reject,
 and the values of the `roles` claim. A rule with no OIDC result rejects, like a RADIUS rule with no
 RADIUS profile. The lab seed has an *Applications (OIDC)* policy set; *Device types › Jenkins /
-Forgejo › Policy* creates one per application.
+Forgejo / Swimlane › Policy* creates one per application.
 
 The policy runs again on **every single sign-on and every token refresh**. A user who is disabled,
 expired, locked, deleted or moved out of the group loses the application at the next refresh (the

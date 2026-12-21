@@ -18,11 +18,12 @@ import { juniper, arista, generic } from './others.js';
 import networkAccess from './network-access.js';
 import jenkins from './jenkins.js';
 import forgejo from './forgejo.js';
+import swimlane from './swimlane.js';
 import genericOidc from './generic-oidc.js';
 
 export const VENDORS = [f5, paloalto, panorama, checkpoint, checkpointSms, fortinet, opnsense, ciscoIos, ciscoNxos, ciscoAsa, juniper, arista, proxmox, labber, linuxRhel, linuxDebian, generic];
 // Web applications that sign in with OpenID Connect: OIDC clients, not network devices.
-export const APPS = [jenkins, forgejo, genericOidc];
+export const APPS = [jenkins, forgejo, swimlane, genericOidc];
 export const LIBRARY = [...VENDORS, networkAccess, ...APPS];
 export const NETWORK_ACCESS = networkAccess;
 
