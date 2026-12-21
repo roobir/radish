@@ -135,6 +135,18 @@ export const MIGRATIONS = [
   ['users', 'email', "TEXT NOT NULL DEFAULT ''"],
   ['users', 'display_name', "TEXT NOT NULL DEFAULT ''"],
   ['policy_rules', 'oidc_profile_id', 'INTEGER REFERENCES oidc_profiles(id) ON DELETE SET NULL'],
+  // 0.2.5 internal agents: an agent is a users row with kind 'agent', the sources it may come
+  // from, and a hashed API token (briefing, MCP, OIDC client credentials).
+  ['users', 'kind', "TEXT NOT NULL DEFAULT 'person'"],
+  ['users', 'allowed_sources', "TEXT NOT NULL DEFAULT '[]'"],
+  ['users', 'api_token_hash', 'TEXT'],
+  ['users', 'api_token_created_at', 'TEXT'],
+  // Results marked read-only are reported as such in an agent's briefing.
+  ['radius_profiles', 'read_only', 'INTEGER NOT NULL DEFAULT 0'],
+  ['shell_profiles', 'read_only', 'INTEGER NOT NULL DEFAULT 0'],
+  ['oidc_profiles', 'read_only', 'INTEGER NOT NULL DEFAULT 0'],
+  // Applications that agents may get client-credential access tokens for (off by default).
+  ['oidc_clients', 'accept_agent_tokens', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // A random version 4 UUID in SQL, so the database itself guarantees one on every insert path
@@ -150,6 +162,7 @@ export const DATA_FIXES = [
   'UPDATE users SET nt_hash_enc = NULL WHERE allow_peap = 0 AND nt_hash_enc IS NOT NULL',
   `UPDATE users SET uuid = ${NEW_UUID} WHERE uuid IS NULL`,
   'CREATE UNIQUE INDEX IF NOT EXISTS users_uuid ON users(uuid)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS users_api_token ON users(api_token_hash) WHERE api_token_hash IS NOT NULL',
   `CREATE TRIGGER IF NOT EXISTS users_uuid_on_insert AFTER INSERT ON users FOR EACH ROW WHEN NEW.uuid IS NULL
     BEGIN UPDATE users SET uuid = ${NEW_UUID} WHERE id = NEW.id; END`,
   `CREATE TRIGGER IF NOT EXISTS users_uuid_never_changes BEFORE UPDATE OF uuid ON users FOR EACH ROW

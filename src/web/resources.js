@@ -1,7 +1,9 @@
 // Resource definitions shared by the API (validation, storage) and the GUI (forms, tables).
 // Each field: {name, type, label, ...}. Types: text, textarea, int, bool, enum, address, mac,
 // secret (encrypted, write-only), password (hashed, write-only), list, conditions,
-// attributes, command-rules, ref (id of another resource).
+// attributes, command-rules, ref (id of another resource), sources (IPs/CIDRs).
+// `scope` keeps two resources on one table apart: Internal users and Internal agents are both
+// rows of users, told apart by users.kind (crud.js filters and sets it).
 import { vendorKeys, appKeys } from '../templates/index.js';
 
 const NAME = { name: 'name', type: 'text', label: 'Name', required: true, max: 80, pattern: '^[^<>]{1,80}$' };
@@ -29,7 +31,7 @@ export function resourceDefinitions() {
       fields: [NAME, { name: 'kind', type: 'enum', label: 'Kind', options: ['user', 'endpoint'], default: 'user' }, DESCRIPTION],
     },
     users: {
-      table: 'users', label: 'Internal users', singular: 'internal user', listColumns: ['username', 'groups', 'enabled', 'last_auth_at', 'locked_until'],
+      table: 'users', scope: { column: 'kind', value: 'person' }, label: 'Internal users', singular: 'internal user', listColumns: ['username', 'groups', 'enabled', 'last_auth_at', 'locked_until'],
       columnLabels: { last_auth_at: 'Last device login', locked_until: 'Locked until' },
       help: 'Accounts for logins to network devices (RADIUS / TACACS+ / 802.1X). GUI administrators are separate: Administration > Administrators.',
       fields: [
@@ -42,6 +44,20 @@ export function resourceDefinitions() {
         { name: 'expires_at', type: 'text', label: 'Expires (YYYY-MM-DD, empty = never)', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' },
         { name: 'display_name', type: 'text', label: 'Display name', max: 128, pattern: '^[^\\x00-\\x1f]*$' },
         { name: 'email', type: 'text', label: 'Email', max: 254, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' },
+        { name: 'unlock', type: 'unlock', label: 'Clear lockout (after repeated wrong passwords)' },
+        ENABLED, DESCRIPTION],
+    },
+    agents: {
+      table: 'users', scope: { column: 'kind', value: 'agent' }, label: 'Internal agents', singular: 'internal agent',
+      listColumns: ['username', 'groups', 'allowed_sources', 'enabled', 'last_auth_at', 'expires_at'],
+      columnLabels: { last_auth_at: 'Last device login', expires_at: 'Expires', allowed_sources: 'Allowed sources' },
+      help: 'Automation agents (for example vibe-agent). Radish generates their device password and API token and shows them once. Groups decide what they reach; their briefing (API and MCP) tells them what that is and how to connect. Agents never sign in to the GUI or to applications in a browser.',
+      fields: [
+        { name: 'username', type: 'text', label: 'Agent name', required: true, max: 64, pattern: '^[A-Za-z0-9._@\\-]{1,64}$', help: 'The user name it logs in to devices with, e.g. vibe-agent' },
+        { name: 'uuid', type: 'readonly', label: 'Agent ID', help: 'Stable identifier (the sub of its access tokens)' },
+        { name: 'groups', type: 'list', label: 'Identity groups', optionsFrom: 'user_groups', default: ['agents-readonly'], help: 'agents-readonly (the default) keeps it read-only wherever the policy has an agent rule' },
+        { name: 'allowed_sources', type: 'sources', label: 'Allowed sources (IP or CIDR, required)', required: true, help: 'Where the agent runs. Device logins, the API, MCP and tokens from anywhere else are refused.' },
+        { name: 'expires_at', type: 'text', label: 'Expires (YYYY-MM-DD, empty = never)', pattern: '^(\\d{4}-\\d{2}-\\d{2})?$' },
         { name: 'unlock', type: 'unlock', label: 'Clear lockout (after repeated wrong passwords)' },
         ENABLED, DESCRIPTION],
     },
@@ -69,7 +85,7 @@ export function resourceDefinitions() {
       table: 'radius_profiles', label: 'Authorization profiles (RADIUS)', singular: 'authorization profile', listColumns: ['name', 'vendor', 'decision', 'attributes'],
       fields: [NAME, { name: 'vendor', type: 'enum', label: 'Vendor', options: [...vendors(), 'network-access'], default: 'generic' },
         { name: 'decision', type: 'enum', label: 'Access', options: ['accept', 'reject'], default: 'accept' },
-        { name: 'attributes', type: 'attributes', label: 'Reply attributes' }, DESCRIPTION],
+        { name: 'attributes', type: 'attributes', label: 'Reply attributes' }, { name: 'read_only', type: 'bool', label: 'Read-only (shown to agents in their briefing)', default: false }, DESCRIPTION],
     },
     shell_profiles: {
       table: 'shell_profiles', label: 'Shell profiles (TACACS+)', singular: 'shell profile', listColumns: ['name', 'vendor', 'decision', 'default_priv', 'max_priv'],
@@ -77,7 +93,7 @@ export function resourceDefinitions() {
         { name: 'decision', type: 'enum', label: 'Access', options: ['accept', 'reject'], default: 'accept' },
         { name: 'default_priv', type: 'int', label: 'Default privilege', min: 0, max: 15, default: 1 },
         { name: 'max_priv', type: 'int', label: 'Maximum privilege (enable)', min: 0, max: 15, default: 15 },
-        { name: 'attributes', type: 'attributes', label: 'AV pairs', optionalFlag: true }, DESCRIPTION],
+        { name: 'attributes', type: 'attributes', label: 'AV pairs', optionalFlag: true }, { name: 'read_only', type: 'bool', label: 'Read-only (shown to agents in their briefing)', default: false }, DESCRIPTION],
     },
     command_sets: {
       table: 'command_sets', label: 'Command sets (TACACS+)', singular: 'command set', listColumns: ['name', 'default_action', 'rules'],
@@ -108,7 +124,7 @@ export function resourceDefinitions() {
       help: 'What an authorization rule returns to an application: access or not, and the roles claim the app maps to its own roles (Jenkins groups, Forgejo admin group, ...).',
       fields: [NAME, { name: 'vendor', type: 'enum', label: 'Application type', options: appKeys(), default: 'generic-oidc' },
         { name: 'decision', type: 'enum', label: 'Access', options: ['accept', 'reject'], default: 'accept' },
-        { name: 'roles', type: 'list', label: 'Roles claim values', help: 'Sent in the roles claim, e.g. jenkins-admin' }, DESCRIPTION],
+        { name: 'roles', type: 'list', label: 'Roles claim values', help: 'Sent in the roles claim, e.g. jenkins-admin' }, { name: 'read_only', type: 'bool', label: 'Read-only (shown to agents in their briefing)', default: false }, DESCRIPTION],
     },
     oidc_clients: {
       table: 'oidc_clients', label: 'Applications (OIDC)', singular: 'application', listColumns: ['name', 'client_id', 'app_type', 'redirect_uris', 'enabled'],
@@ -124,6 +140,7 @@ export function resourceDefinitions() {
         { name: 'groups_filter', type: 'text', label: 'Groups claim filter (regex, empty = all)', max: 200, regex: true, help: 'Only matching directory groups go into the groups claim, e.g. ^(jenkins|ci)-' },
         { name: 'access_token_minutes', type: 'int', label: 'Access and ID token lifetime (minutes)', min: 1, max: 60, default: 10 },
         { name: 'refresh_hours', type: 'int', label: 'Refresh token lifetime (hours, 0 = none)', min: 0, max: 720, default: 12, help: 'Each refresh re-checks the user and the policy' },
+        { name: 'accept_agent_tokens', type: 'bool', label: 'Accept agent tokens (OIDC client credentials for internal agents)', default: false, help: 'Agents allowed by the policy can get short access tokens for this app; the app must accept them' },
         ENABLED, DESCRIPTION],
     },
   };

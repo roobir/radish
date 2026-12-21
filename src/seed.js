@@ -8,6 +8,7 @@
 import { now } from './db/database.js';
 import { LIBRARY } from './templates/index.js';
 import { SEED_PLANS } from './seed-plans.js';
+import { addAgentRules } from './agents/readonly-rules.js';
 
 const json = (value) => JSON.stringify(value);
 const when = (items) => json({ match: 'all', items: items.map(([attr, op, value]) => ({ attr, op, value })) });
@@ -20,6 +21,7 @@ export function seed(db, mode) {
   if (db.getSetting('seeded') || !SEED_PLANS[mode]) return false;
   db.transaction(() => {
     addPlan(db, mode);
+    addAgentRules(db);
     db.setSetting('seeded', { mode, at: now() });
   });
   return true;

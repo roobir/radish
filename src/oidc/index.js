@@ -14,16 +14,19 @@ import { registerAuthorize } from './routes-authorize.js';
 import { registerLogin } from './routes-login.js';
 import { registerToken } from './routes-token.js';
 import { redirect, withParams, ssoCookie } from './web.js';
+import { createAgentGrant } from '../agents/client-credentials.js';
 
 const LOGIN_PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'oidc', 'login.html');
 
-// clientIp and trustsPeer come from web/client-ip.js (RADISH_TRUSTED_PROXIES).
-export function createOidc({ db, box, config, engine, logs, clientIp, trustsPeer }) {
+// clientIp and trustsPeer come from web/client-ip.js (RADISH_TRUSTED_PROXIES); agentAuth from
+// agents/auth.js (client credentials for internal agents).
+export function createOidc({ db, box, config, engine, logs, clientIp, trustsPeer, agentAuth }) {
   const keys = createKeyStore({ db, box });
   const clients = createClients({ db });
   const store = createOidcStore({ db, sessionHours: config.oidc.sessionHours });
   const decisions = createOidcDecisions({ engine, logs });
   const minter = createTokenMinter({ keys });
+  const agentGrant = createAgentGrant({ agentAuth, clients, engine, logs, keys });
   const cookie = ssoCookie(config.secureCookies);
 
   // With RADISH_OIDC_ISSUER unset (labs), the issuer follows the address the browser used;
@@ -49,12 +52,12 @@ export function createOidc({ db, box, config, engine, logs, clientIp, trustsPeer
   }
 
   function register(app) {
-    const shared = { issuerOf, clients, store, decisions, cookie, clientIp, finish, keys, minter, sessionHours: config.oidc.sessionHours, loginPage: LOGIN_PAGE };
+    const shared = { issuerOf, clients, store, decisions, cookie, clientIp, finish, keys, minter, agentGrant, sessionHours: config.oidc.sessionHours, loginPage: LOGIN_PAGE };
     registerDiscovery(app, shared);
     registerAuthorize(app, shared);
     registerLogin(app, shared);
     registerToken(app, shared);
   }
 
-  return { register, keys, clients, store, issuer: () => config.oidc.issuer, prune: () => store.prune() };
+  return { register, keys, clients, store, issuerOf, issuer: () => config.oidc.issuer, prune: () => store.prune() };
 }

@@ -48,6 +48,8 @@ export function registerCsv(app, { db, definitions, requireRole, audit, box, dic
       const lookup = key === 'mac' ? normalizeMac(input.mac) : input[key];
       const existing = lookup ? db.get(`SELECT * FROM ${definition.table} WHERE ${key} = ?`, lookup) : null;
       const { values, errors } = validateResource(definition, input, { existing, box, dictionary });
+      // Internal agents share the users table; a CSV of people must never rewrite one.
+      if (existing && definition.scope && existing[definition.scope.column] !== definition.scope.value) errors.push(`${lookup} is an internal agent: edit it under Identities › Internal agents`);
       if (errors.length) problems.push({ line: record.line, errors });
       else plan.push({ values, existing, name: lookup });
     }

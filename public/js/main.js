@@ -11,7 +11,7 @@ export const SECTIONS = [
   { label: 'Operations', pages: [['logs', 'Live logs'], ['sessions', 'Live sessions'], ['simulate', 'Policy simulator'], ['audit', 'Audit trail']] },
   { label: 'Policy', pages: [['policy', 'Policy sets'], ['r/radius_profiles', 'Authorization profiles'], ['r/shell_profiles', 'Shell profiles'], ['r/command_sets', 'Command sets'], ['r/oidc_profiles', 'App profiles (OIDC)']] },
   { label: 'Work Centers', pages: [['devicetypes', 'Device types'], ['r/devices', 'Network devices'], ['r/oidc_clients', 'Applications (OIDC)']] },
-  { label: 'Identities', pages: [['r/users', 'Internal users'], ['r/identity_groups', 'Identity groups'], ['r/endpoints', 'Endpoints'], ['r/ldap_sources', 'AD / LDAP']] },
+  { label: 'Identities', pages: [['r/users', 'Internal users'], ['r/agents', 'Internal agents'], ['r/identity_groups', 'Identity groups'], ['r/endpoints', 'Endpoints'], ['r/ldap_sources', 'AD / LDAP']] },
   { label: 'Administration', pages: [['admins', 'Administrators'], ['certificates', 'EAP certificates'], ['settings', 'Settings & backup'], ['account', 'My account'], ['about', 'About']] },
 ];
 

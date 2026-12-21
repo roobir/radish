@@ -6,7 +6,7 @@ import { validateCommandRules } from '../policy/commands.js';
 import { normalizeMac } from '../policy/identity.js';
 import { validAddress } from '../devices.js';
 import { vendorKeys, appKeys } from '../templates/index.js';
-import { urlProblems } from './validate.js';
+import { urlProblems, validateResource } from './validate.js';
 import { resourceDefinitions } from './resources.js';
 import { UUID_PATTERN } from './import-users.js';
 
@@ -18,6 +18,12 @@ const REQUIRED = {
 };
 // The same patterns the Internal users form enforces.
 const USER_FIELDS = Object.fromEntries(resourceDefinitions().users.fields.filter((field) => field.pattern).map((field) => [field.name, field]));
+// LDAP sources and shell profiles get the GUI form's own field rules (URL format, {username} in
+// the filter, timeout and privilege ranges, known vendor): a lab export moved to production must
+// not be able to point sign-ins at another directory or hand out privilege 999. Secrets never
+// travel in an export, and reply attributes are checked separately below.
+const SKIPPED_TYPES = new Set(['secret', 'password', 'secret-status', 'readonly', 'attributes']);
+const GUI_RULES = Object.fromEntries(['ldap_sources', 'shell_profiles'].map((table) => [table, { fields: resourceDefinitions()[table].fields.filter((field) => !SKIPPED_TYPES.has(field.type)) }]));
 
 export function checkImport(body, dictionary) {
   const problems = [];
@@ -56,9 +62,19 @@ export function checkImport(body, dictionary) {
     if (!DECISIONS.includes(p.decision)) say(`RADIUS profile ${p.name}`, 'decision must be accept or reject');
     attributes(`RADIUS profile ${p.name}`, p.attributes, true);
   }
+  for (const [table, label] of [['ldap_sources', 'LDAP source'], ['shell_profiles', 'shell profile']]) {
+    for (const item of body[table] ?? []) {
+      // existing: {} = check only the fields the item carries, no form defaults
+      validateResource(GUI_RULES[table], item && typeof item === 'object' ? item : {}, { existing: {} }).errors.forEach((text) => say(`${label} ${item?.name ?? '(unnamed)'}`, text));
+    }
+  }
   for (const p of body.shell_profiles ?? []) {
     if (!DECISIONS.includes(p.decision)) say(`shell profile ${p.name}`, 'decision must be accept or reject');
-    if (!(p.default_priv >= 0 && p.max_priv <= 15)) say(`shell profile ${p.name}`, 'privilege levels must be 0-15');
+    // The pair is checked together: one alone would be compared with whatever is stored.
+    const hasDefault = p.default_priv !== undefined && p.default_priv !== null;
+    const hasMax = p.max_priv !== undefined && p.max_priv !== null;
+    if (hasDefault !== hasMax) say(`shell profile ${p.name}`, 'give default_priv and max_priv together');
+    else if (Number.isInteger(p.default_priv) && Number.isInteger(p.max_priv) && p.default_priv > p.max_priv) say(`shell profile ${p.name}`, 'default privilege is above the maximum');
     attributes(`shell profile ${p.name}`, p.attributes, false);
   }
   for (const p of body.oidc_profiles ?? []) {

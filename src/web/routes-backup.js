@@ -8,18 +8,21 @@ import { checkImport } from './import-checks.js';
 import { importUsers } from './import-users.js';
 
 const FORMAT = 'radish-config/1';
+// An agent's allowed sources; a damaged value exports as none rather than failing the export.
+const parseSources = (text) => { try { const list = JSON.parse(text); return Array.isArray(list) ? list : []; } catch { return []; } };
+
 const SIMPLE = {
   identity_groups: ['name', 'kind', 'description'],
   endpoints: ['mac', 'group_name', 'description', 'enabled'],
   devices: ['name', 'address', 'vendor', 'location', 'description', 'coa_port', 'require_message_authenticator', 'enabled'],
   ldap_sources: ['name', 'url', 'bind_dn', 'base_dn', 'user_filter', 'group_attribute', 'nested_groups', 'tls_verify', 'ca_pem', 'timeout_ms', 'enabled', 'description'],
-  radius_profiles: ['name', 'vendor', 'decision', 'attributes', 'description'],
-  shell_profiles: ['name', 'vendor', 'decision', 'default_priv', 'max_priv', 'attributes', 'description'],
+  radius_profiles: ['name', 'vendor', 'decision', 'attributes', 'description', 'read_only'],
+  shell_profiles: ['name', 'vendor', 'decision', 'default_priv', 'max_priv', 'attributes', 'description', 'read_only'],
   command_sets: ['name', 'default_action', 'rules', 'description'],
   policy_sets: ['name', 'position', 'enabled', 'conditions', 'identity_sources', 'unknown_endpoint', 'description'],
-  oidc_profiles: ['name', 'vendor', 'decision', 'roles', 'description'],
+  oidc_profiles: ['name', 'vendor', 'decision', 'roles', 'description', 'read_only'],
   // Client secrets are never exported: an imported application needs "New secret" in the GUI.
-  oidc_clients: ['name', 'client_id', 'app_type', 'redirect_uris', 'post_logout_redirect_uris', 'public_client', 'require_pkce', 'groups_filter', 'access_token_minutes', 'refresh_hours', 'enabled', 'description'],
+  oidc_clients: ['name', 'client_id', 'app_type', 'redirect_uris', 'post_logout_redirect_uris', 'public_client', 'require_pkce', 'groups_filter', 'access_token_minutes', 'refresh_hours', 'enabled', 'description', 'accept_agent_tokens'],
 };
 const KEY = { endpoints: 'mac' };
 const TIMESTAMPED = (table) => table !== 'identity_groups';
@@ -33,7 +36,7 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
   app.get('/api/export', requireRole('admin'), ({ admin, response }) => {
     const out = { format: FORMAT, exportedAt: now(), exportedBy: admin.username };
     for (const [table, columns] of Object.entries(SIMPLE)) out[table] = db.all(`SELECT * FROM ${table} ORDER BY id`).map((row) => pick(row, columns));
-    out.users = db.all('SELECT * FROM users ORDER BY id').map((row) => ({ ...pick(row, ['username', 'uuid', 'email', 'display_name', 'allow_peap', 'description', 'enabled', 'expires_at']), groups: JSON.parse(row.groups) }));
+    out.users = db.all('SELECT * FROM users ORDER BY id').map((row) => ({ ...pick(row, ['username', 'uuid', 'email', 'display_name', 'allow_peap', 'description', 'enabled', 'expires_at', 'kind']), groups: JSON.parse(row.groups), allowed_sources: parseSources(row.allowed_sources) }));
     out.policy_rules = db.all('SELECT r.*, s.name AS policy_set FROM policy_rules r JOIN policy_sets s ON s.id = r.policy_set_id ORDER BY s.position, r.position').map((row) => ({
       policy_set: row.policy_set, name: row.name, position: row.position, enabled: row.enabled, conditions: JSON.parse(row.conditions), description: row.description,
       radius_profile: nameOf('radius_profiles', row.radius_profile_id), shell_profile: nameOf('shell_profiles', row.shell_profile_id), command_set: nameOf('command_sets', row.command_set_id), oidc_profile: nameOf('oidc_profiles', row.oidc_profile_id),
@@ -66,6 +69,7 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
       const users = importUsers(db, body.users, t);
       if (users.count) counts.users = users.count;
       if (users.newUuids) counts.users_with_new_uuid = users.newUuids;
+      if (users.skipped.length) counts.users_skipped_kind_differs = users.skipped;
       const idOf = (table, name) => (name ? db.get(`SELECT id FROM ${table} WHERE name = ?`, name)?.id ?? null : null);
       const touchedSets = new Set((body.policy_rules ?? []).map((rule) => rule.policy_set));
       for (const setName of touchedSets) db.run('DELETE FROM policy_rules WHERE policy_set_id = ?', idOf('policy_sets', setName));
@@ -84,6 +88,6 @@ export function registerBackup(app, { db, requireRole, audit, dictionary }) {
       }
     });
     audit.record(admin.username, 'import', 'config', 'all', counts);
-    return { ok: true, counts, note: 'New devices have no secrets, new users are disabled without a password and new applications have no client secret: set them in the GUI.' };
+    return { ok: true, counts, note: 'New devices have no secrets, new users and agents are disabled without a password (agents also without an API token) and new applications have no client secret: set them in the GUI.' };
   });
 }

@@ -26,9 +26,9 @@ function drawer(entry, onClose) {
 
 export async function render(main, ctx) {
   const [{ items: deviceList }, { items: apps }] = await Promise.all([get('/api/r/devices'), get('/api/r/oidc_clients')]);
-  const filters = { protocol: h('select', { 'aria-label': 'Protocol' }, [['', 'All protocols'], ['radius', 'RADIUS'], ['tacacs', 'TACACS+'], ['oidc', 'OIDC']].map(([v, text]) => h('option', { value: v }, text))),
+  const filters = { protocol: h('select', { 'aria-label': 'Protocol' }, [['', 'All protocols'], ['radius', 'RADIUS'], ['tacacs', 'TACACS+'], ['oidc', 'OIDC'], ['agent', 'Agent API']].map(([v, text]) => h('option', { value: v }, text))),
     outcome: h('select', { 'aria-label': 'Outcome' }, ['', 'pass', 'fail', 'info'].map((v) => h('option', { value: v }, v || 'All outcomes'))),
-    kind: h('select', { 'aria-label': 'Kind' }, ['', 'authentication', 'authorization', 'command', 'accounting', 'coa', 'connection', 'sso', 'token', 'refresh', 'logout'].map((v) => h('option', { value: v }, v || 'All kinds'))),
+    kind: h('select', { 'aria-label': 'Kind' }, ['', 'authentication', 'authorization', 'command', 'accounting', 'coa', 'connection', 'sso', 'token', 'refresh', 'logout', 'client_credentials', 'whoami', 'briefing', 'check'].map((v) => h('option', { value: v }, v || 'All kinds'))),
     device: h('select', { 'aria-label': 'Device' }, h('option', { value: '' }, 'All devices and apps'), [...deviceList, ...apps].map((d) => d.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })).map((name) => h('option', { value: name }, name))),
     since: h('select', { 'aria-label': 'Time range' }, [['', 'Any time'], ['15', 'Last 15 minutes'], ['60', 'Last hour'], ['1440', 'Last 24 hours'], ['10080', 'Last 7 days']].map(([v, t]) => h('option', { value: v }, t))),
     search: h('input', { type: 'search', placeholder: 'Search user, MAC, device, reason', 'aria-label': 'Search' }) };

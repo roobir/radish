@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { findTemplate, snippetTemplate } from '../src/templates/index.js';
 import { blockPart } from '../public/js/blocks.js';
 
-for (const key of ['jenkins', 'forgejo']) {
+for (const key of ['jenkins', 'forgejo', 'swimlane']) {
   test(`${key} guide: setup and rollback halves of the paste block`, () => {
     const template = findTemplate(key);
     const block = snippetTemplate(key).oidc;
@@ -26,6 +26,10 @@ test('the guides name what people actually look for', () => {
   for (const phrase of ['OpenId Connect Authentication', 'Role-based Authorization Strategy', 'Login with OpenID Connect', 'Enable Proof Key for Code Exchange (PKCE)',
     'Escape Hatch', 'Add Group', 'hudson.security.HudsonPrivateSecurityRealm', '<useSecurity>false</useSecurity>', 'oic-auth.jpi.disabled', 'Application type: Jenkins']) {
     assert.ok(jenkins.includes(phrase), `Jenkins guide mentions ${phrase}`);
+  }
+  const swimlane = text('swimlane');
+  for (const phrase of ['/auth/callback', 'Require PKCE (S256)', 'Application type: Swimlane', 'ADMIN_PASSWORD_HASH', 'OIDC_ISSUER', 'swimlane-users']) {
+    assert.ok(swimlane.includes(phrase), `Swimlane guide mentions ${phrase}`);
   }
   const forgejo = text('forgejo');
   for (const phrase of ['--provider openidConnect', '--group-claim-name roles', 'This authentication source is activated', 'forgejo admin auth delete', 'Authentication source "Local"', 'Application type: Forgejo']) {

@@ -22,6 +22,7 @@ on that vendor's hardware.
 | Debian 12/13, Ubuntu 22.04/24.04 | RADIUS (+TACACS+ login on 22.04) | docs + e2e test | Radish policy on `NAS-Identifier` (`sshd` / `sudo`) |
 | Jenkins (OpenID Connect Authentication plugin 4.737) | OIDC | docs + plugin source | `roles` claim as Jenkins groups, Role-based Authorization Strategy |
 | Forgejo 15 LTS / 17.0.4 | OIDC | docs + source | `roles` claim as the group claim: `--admin-group`, `--restricted-group` |
+| Swimlane 0.1 | OIDC | source + e2e tests | no roles: the Radish policy decides who may sign in; `sub` + `name` |
 
 ## Rules that apply to every device
 
@@ -217,6 +218,25 @@ checked in December 2026.
   - [Groups from the IdP](https://github.com/jenkinsci/oic-auth-plugin/blob/master/docs/howto/GROUPS_FROM_IDP.md)
   - [Source (OicSecurityRealm, Pkce, EscapeHatch)](https://github.com/jenkinsci/oic-auth-plugin/tree/master/src/main/java/org/jenkinsci/plugins/oic)
   - [Role-based Authorization Strategy](https://github.com/jenkinsci/role-strategy-plugin)
+
+### Swimlane (0.1)
+
+- **What it is.** An engineering workboard with a built-in MCP server
+  ([github.com/roobir/swimlane](https://github.com/roobir/swimlane)). The web UI signs in with
+  OIDC; Claude Code (MCP) uses Swimlane's own personal access tokens, never Radish.
+- **Flow.** Authorization code with PKCE S256, scopes `openid profile`, public client by default
+  (`client_secret_basic` when `OIDC_CLIENT_SECRET` is set). Redirect URI = `PUBLIC_URL` +
+  `/auth/callback` (`src/http/oidc-client.js`).
+- **ID token checks.** RS256 or ES256 via the JWKS (refreshed once on an unknown `kid`), `iss`
+  equal to `OIDC_ISSUER`, `aud` contains the client ID, `exp`, `nbf`, `nonce`, and a non-empty
+  `sub`. The user is keyed on `oidc:<sub>`, so Radish's stable per-person UUID keeps cards across
+  renames.
+- **Claims used.** `name`, else `preferred_username` (display name, set at first sign-in only).
+  No roles, groups or email: the Radish rule that returns *Swimlane user* is the access control.
+- **Errors** come back to Swimlane's sign-in page (`?signin_error=`), including `error` /
+  `error_description` from Radish. An unreachable issuer shows "Single sign-on is unavailable".
+- **Rollback.** Swimlane's break-glass administrator (`ADMIN_PASSWORD_HASH`, scrypt) signs in
+  without Radish; it is a separate user and cannot act as anyone else.
 
 ### Forgejo (15.0 LTS and 17.0.4)
 

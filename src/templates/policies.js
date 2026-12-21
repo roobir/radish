@@ -19,6 +19,7 @@ export const GROUP_DESCRIPTIONS = {
   'jenkins-viewers': ['user', 'Jenkins read-only (role jenkins-viewer)'],
   'forgejo-admins': ['user', 'Forgejo site administrators (role forgejo-admin)'],
   'forgejo-users': ['user', 'Forgejo users (role forgejo-user)'],
+  'swimlane-users': ['user', 'Engineers who may use the Swimlane board (role swimlane-user)'],
   'corp-users': ['user', '802.1X corporate users'],
   printers: ['endpoint', 'MAB printers and IoT'],
 };
@@ -84,6 +85,8 @@ export const POLICIES = {
   forgejo: { name: 'Forgejo sign-in', app: true, rules: [
     { name: 'Admins', group: 'forgejo-admins', oidc: 'Forgejo admin' },
     { name: 'Users', group: 'forgejo-users', oidc: 'Forgejo user' }] },
+  swimlane: { name: 'Swimlane sign-in', app: true, rules: [
+    { name: 'Engineers', group: 'swimlane-users', oidc: 'Swimlane user' }] },
   'network-access': { name: 'Network Access', service: 'network-access', rules: [
     { name: 'Printers (MAB)', when: [['endpoint.group', 'equals', 'printers']], radius: 'VLAN 99 (quarantine)' },
     rule('Corporate users', 'corp-users', 'VLAN 10 (corporate)')] },

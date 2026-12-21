@@ -75,8 +75,8 @@ export function time(iso) {
   return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${clock}`;
 }
 
-export const KIND_LABELS = { authentication: 'auth', authorization: 'authz', command: 'command', accounting: 'accounting', coa: 'CoA', connection: 'connection', sso: 'single sign-on' };
-const PROTOCOL_LABELS = { tacacs: 'TACACS+', radius: 'RADIUS', oidc: 'OIDC' };
+export const KIND_LABELS = { authentication: 'auth', authorization: 'authz', command: 'command', accounting: 'accounting', coa: 'CoA', connection: 'connection', sso: 'single sign-on', whoami: 'whoami', briefing: 'briefing', check: 'can-i check', client_credentials: 'agent token' };
+const PROTOCOL_LABELS = { tacacs: 'TACACS+', radius: 'RADIUS', oidc: 'OIDC', agent: 'Agent' };
 export const kindLabel = (protocol, kind) => `${PROTOCOL_LABELS[protocol] ?? protocol} ${KIND_LABELS[kind] ?? kind}`;
 
 export function pageHead(title, subtitle, ...actions) {

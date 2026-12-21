@@ -6,16 +6,16 @@ import net from 'node:net';
 
 export const ATTRIBUTES = [
   ['request.protocol', 'radius, tacacs or oidc'], ['request.service', 'device-admin, network-access or app-login (OIDC)'],
-  ['request.method', 'pap, mab, eap-peap, eap-ttls, eap-tls, ascii, enable; OIDC: password, sso, refresh'],
+  ['request.method', 'pap, mab, eap-peap, eap-ttls, eap-tls, ascii, enable; OIDC: password, sso, refresh, client_credentials'],
   ['device.name', 'Network device name, or the OIDC application name'], ['device.vendor', 'Device type key, e.g. f5-bigip, or the application type, e.g. jenkins'],
   ['device.location', 'Device location'], ['device.ip', 'Source IP of the device'],
   ['identity.username', 'User name as sent'], ['identity.groups', 'Internal or LDAP/AD groups'],
-  ['identity.source', 'Identity source that authenticated the user'],
+  ['identity.source', 'Identity source that authenticated the user'], ['identity.kind', 'person, or agent for an internal agent'],
   ['endpoint.mac', 'Calling-Station-Id as aa:bb:cc:dd:ee:ff'], ['endpoint.group', 'Endpoint identity group'],
   ['radius.<Attribute-Name>', 'Any RADIUS request attribute, e.g. radius.Called-Station-Id'],
   ['tacacs.service', 'TACACS+ service argument (shell, ppp, PaloAlto)'], ['tacacs.cmd', 'Command being authorized'],
   ['tacacs.port', 'Terminal (tty/vty)'], ['tacacs.remote_address', 'User client address'],
-  ['oidc.client_id', 'OIDC client ID of the application'], ['oidc.scope', 'Scopes the application asked for'],
+  ['oidc.client_id', 'OIDC client ID of the application'], ['oidc.scope', 'Scopes the application asked for'], ['oidc.client_ip', 'Agent address (client credentials)'],
   ['time.hour', '0-23 in the Settings time zone (server clock when not set)'], ['time.weekday', 'mon, tue, ... (same time zone)'],
 ].map(([attr, help]) => ({ attr, help }));
 
