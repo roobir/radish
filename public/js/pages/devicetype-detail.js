@@ -8,6 +8,7 @@ import { editItem, cellValue } from '../crud.js';
 import { icon } from '../icons.js';
 import { policyView } from './devicetype-policy.js';
 import { fillGuide, guideForm, snippetBlock } from './guide-fill.js';
+import { promptPanel } from './oidc-prompt-panel.js';
 import { blockPart } from '../blocks.js';
 
 const list = (items) => h('ul', {}, (items ?? []).map((text) => h('li', {}, text)));
@@ -29,9 +30,11 @@ export async function renderDetail(main, ctx, key) {
     const drawSteps = () => steps.replaceChildren(...(type.guide?.steps ?? []).map((step) => h('li', {}, h('h2', {}, step.title), h('p', {}, step.text),
       stepBlock(step) ? snippetBlock(fillGuide(stepBlock(step), settings)) : null)));
     drawSteps();
+    const prompt = key === 'generic-oidc' ? promptPanel(settings) : null;
+    const redraw = () => { drawSteps(); prompt?.refresh(); };
     const usesTacacs = (type.guide?.steps ?? []).some((step) => step.code === 'tacacs' && config().tacacs.includes('{{tacacsKey}}'));
     const usesBlocks = (type.guide?.steps ?? []).some((step) => step.code && config()[step.code]);
-    return h('div', { class: 'guide' }, h('div', {}, usesBlocks ? guideForm(settings, { tacacs: usesTacacs, app: type.isApp, onChange: drawSteps }) : null, steps), aside());
+    return h('div', { class: 'guide' }, h('div', {}, usesBlocks ? guideForm(settings, { tacacs: usesTacacs, app: type.isApp, onChange: redraw }) : null, steps, prompt?.element ?? null), aside());
   };
   const aside = () => h('aside', {},
       h('div', { class: 'panel' }, h('h3', {}, 'Before you start'), list(type.guide?.prerequisites)),

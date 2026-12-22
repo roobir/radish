@@ -26,6 +26,10 @@
 .guide-fill { margin-bottom: 20px; }
 .guide-fill h3 { margin: 0; }
 .guide-fill-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.oidc-prompt { margin-bottom: 20px; }
+.oidc-prompt p { margin: 6px 0 12px; max-width: 80ch; }
+.prompt-block { margin-top: 14px; }
+.prompt-block .snippet { max-height: 420px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .snippet-wrap { position: relative; }
 .snippet-copy { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 12px; opacity: 0.75; }
 .snippet-wrap:hover .snippet-copy, .snippet-copy:focus-visible { opacity: 1; }
