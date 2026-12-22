@@ -37,7 +37,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: radish
-          image: ghcr.io/roobir/radish:0.2.5
+          image: ghcr.io/roobir/radish:0.2.6
           imagePullPolicy: IfNotPresent
           ports:
             - {containerPort: 8080, name: http, protocol: TCP}

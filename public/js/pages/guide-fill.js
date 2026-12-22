@@ -8,13 +8,13 @@ import { h, toast } from '../dom.js';
 import { icon } from '../icons.js';
 
 const PORTS = { authPort: '1812', acctPort: '1813', tacacsPort: '49' };
-const PLACEHOLDER = { server: '<radish-address>', secret: '<radius-shared-secret>', tacacsKey: '<tacacs-key>', issuer: '<issuer-url>', clientId: '<client-id>', clientSecret: '<client-secret>', appUrl: '<app-url>' };
-const typed = { server: '', secret: '', tacacsKey: '', issuer: '', clientId: '', clientSecret: '', appUrl: '' };
+const PLACEHOLDER = { server: '<radish-address>', secret: '<radius-shared-secret>', tacacsKey: '<tacacs-key>', issuer: '<issuer-url>', clientId: '<client-id>', clientSecret: '<client-secret>', appUrl: '<app-url>', role: '<role>' };
+const typed = { server: '', secret: '', tacacsKey: '', issuer: '', clientId: '', clientSecret: '', appUrl: '', role: '' };
 // URLs are pasted without a trailing slash: the blocks add their own paths.
 const trimSlash = (key, value) => (['issuer', 'appUrl'].includes(key) ? value.replace(/\/+$/, '') : value);
 
 // A function replacement, so a secret holding "$&" or "$1" is pasted as typed.
-export const fillGuide = (text, settings) => String(text).replace(/\{\{(server|authPort|acctPort|tacacsPort|secret|tacacsKey|issuer|clientId|clientSecret|appUrl)\}\}/g, (_, key) => {
+export const fillGuide = (text, settings) => String(text).replace(/\{\{(server|authPort|acctPort|tacacsPort|secret|tacacsKey|issuer|clientId|clientSecret|appUrl|role)\}\}/g, (_, key) => {
   if (PORTS[key]) return PORTS[key];
   if (typed[key]) return typed[key];
   if (key === 'server' && settings.serverAddress) return settings.serverAddress;
@@ -42,13 +42,16 @@ export const snippetBlock = (text) => h('div', { class: 'snippet-wrap' },
   h('button', { class: 'snippet-copy', title: 'Copy to the clipboard', onClick: () => copyText(text).then(() => toast('Copied', 'ok'), (error) => toast(error.message, 'error')) }, icon('copy'), 'Copy'),
   h('pre', { class: 'snippet' }, text));
 
-// The form above the steps; onChange re-renders the blocks as the person types.
+// One labelled box whose value fills {{key}}; onChange re-renders the blocks as the person types.
+export function guideField(key, label, placeholder, onChange, attributes = {}) {
+  const input = h('input', { id: `gf-${key}`, value: typed[key], placeholder, autocomplete: 'off', spellcheck: 'false', ...attributes });
+  input.addEventListener('input', () => { typed[key] = trimSlash(key, input.value.trim()); onChange(); });
+  return h('div', {}, h('label', { for: `gf-${key}` }, label), input);
+}
+
+// The form above the steps.
 export function guideForm(settings, { tacacs, app, onChange }) {
-  const field = (key, label, placeholder, attributes = {}) => {
-    const input = h('input', { id: `gf-${key}`, value: typed[key], placeholder, autocomplete: 'off', spellcheck: 'false', ...attributes });
-    input.addEventListener('input', () => { typed[key] = trimSlash(key, input.value.trim()); onChange(); });
-    return h('div', {}, h('label', { for: `gf-${key}` }, label), input);
-  };
+  const field = (key, label, placeholder, attributes) => guideField(key, label, placeholder, onChange, attributes);
   if (app) {
     return h('div', { class: 'panel guide-fill' }, h('h3', {}, 'Fill in the guide'),
       h('div', { class: 'guide-fill-grid' },

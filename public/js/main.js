@@ -45,8 +45,9 @@ function renderShell() {
     h('a', { class: 'ghost icon-link', href: '#/about', 'aria-label': 'About Radish', title: 'About Radish' }, icon('info')),
     h('button', { class: 'ghost', 'aria-label': 'Sign out', title: 'Sign out', onClick: () => post('/api/logout').finally(() => boot()) }, icon('logout')));
   clear(app).className = 'console';
-  app.append(h('header', { class: 'topbar' }, brand, sections, h('span', { class: 'spacer' }), health, user),
-    h('nav', { class: 'subnav', id: 'subnav', 'aria-label': 'Pages' }), h('main', { id: 'main', tabindex: '-1' }));
+  // Both menu rows stay in view while the page scrolls.
+  app.append(h('div', { class: 'masthead' }, h('header', { class: 'topbar' }, brand, sections, h('span', { class: 'spacer' }), health, user),
+    h('nav', { class: 'subnav', id: 'subnav', 'aria-label': 'Pages' })), h('main', { id: 'main', tabindex: '-1' }));
   refreshHealth();
 }
 
@@ -65,6 +66,7 @@ async function refreshHealth() {
   box.replaceChildren(item('RADIUS', status.radius), item('TACACS+', status.tacacs));
 }
 
+let shownPage = '';
 async function route() {
   if (!ctx.session?.authenticated) return;
   const [hash, query = ''] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('?');
@@ -77,6 +79,9 @@ async function route() {
   subnav?.replaceChildren(...section.pages.map(([target, label]) => h('a', { href: `#/${target}`, class: target === key ? 'active' : '' }, label)));
   const main = document.getElementById('main');
   if (!main) return;
+  // The menu can be used from far down a page: the next page starts at its top.
+  if (hash !== shownPage) window.scrollTo(0, 0);
+  shownPage = hash;
   ctx.cleanup?.();
   ctx.cleanup = null;
   clear(main);

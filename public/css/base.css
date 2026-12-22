@@ -57,10 +57,13 @@ h3 { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .boot { display: grid; place-items: center; height: 100vh; color: var(--muted); }
 .boot-icon { width: 64px; filter: drop-shadow(0 0 14px rgba(255, 46, 136, 0.5)); }
 
-/* Header: brand, main sections, status and the signed-in admin. */
+/* Header: brand, main sections, status and the signed-in admin. The masthead holds it and the
+   sub-tabs, and stays in view; scroll-padding keeps focused fields out from under it. */
+html { scroll-padding-top: 108px; }
+.masthead { position: sticky; top: 0; z-index: 10; }
 .topbar {
-  position: sticky; top: 0; z-index: 10; height: 54px; display: flex; align-items: center; gap: 18px;
-  padding: 0 20px; background: rgba(9, 12, 17, 0.97); /* no backdrop-filter: on a sticky bar over a fixed background it repaints and flickers in Chrome */
+  position: relative; height: 54px; display: flex; align-items: center; gap: 18px;
+  padding: 0 20px; background: rgb(9, 12, 17); /* solid, or the page shows through while it scrolls; no backdrop-filter: on a sticky bar over a fixed background it repaints and flickers in Chrome */
 }
 .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, var(--radish), rgba(255, 46, 136, 0.2) 35%, rgba(39, 201, 63, 0.25) 70%, var(--green)); opacity: 0.7; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
@@ -81,7 +84,7 @@ h3 { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .user-menu .icon-link:hover { color: var(--text); }
 
 /* Sub-tabs for the pages of the current section. */
-.subnav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgba(13, 17, 23, 0.7); overflow-x: auto; }
+.subnav { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgb(13, 17, 23); overflow-x: auto; }
 .subnav a { padding: 10px 12px; color: var(--muted); font-size: 13px; font-weight: 550; border-bottom: 2px solid transparent; white-space: nowrap; }
 .subnav a:hover { color: var(--text); text-decoration: none; }
 .subnav a.active { color: var(--green-bright); border-bottom-color: var(--green); }
@@ -100,6 +103,7 @@ main { padding: 22px 24px 56px; max-width: 1560px; margin: 0 auto; }
 
 @media (max-width: 1100px) { .health { display: none; } .brand small { display: none; } }
 @media (max-width: 860px) {
+  html { scroll-padding-top: 172px; }
   .topbar { height: auto; flex-wrap: wrap; padding: 10px 14px; gap: 8px; }
   .sections { order: 3; width: 100%; overflow-x: auto; margin: 0; }
   .sections a { padding: 8px 10px; }
